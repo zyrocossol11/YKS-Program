@@ -28,6 +28,12 @@ import {
   scaleSessionNets,
   type SimulationInput,
 } from '@/lib/yks-engine';
+import {
+  estimateRankFromRawScore,
+  findMostLikelyProgram,
+  formatRankTr,
+  type ProgramMatchResult,
+} from '@/lib/yks-rankings';
 import { SiteHeader } from './SiteHeader';
 import { SubjectNetEditor } from './SubjectNetEditor';
 import { NumericInput } from './NumericInput';
@@ -118,6 +124,53 @@ function getStorageSnapshot(): string | null {
 
 function getServerSnapshot(): string | null {
   return null;
+}
+
+function RankMajorCaption({
+  id,
+  estimatedRank,
+  programResult,
+  meetsThreshold,
+}: {
+  id: string;
+  estimatedRank: number | null;
+  programResult: ProgramMatchResult;
+  meetsThreshold: boolean;
+}) {
+  return (
+    <div
+      id={id}
+      className="mt-2 border-t border-[#e4e7ec] pt-2 text-[11px] leading-snug"
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="font-mono font-medium tabular-nums text-[#1e3a5f]">
+          {meetsThreshold && estimatedRank !== null
+            ? `≈ ${formatRankTr(estimatedRank)} sıra`
+            : 'Baraj altı'}
+        </span>
+        <span className="shrink-0 text-[10px] text-[#6b7280]">
+          2026 ÖSYM ham puan
+        </span>
+      </div>
+      <p className="mt-0.5 text-[#374151] break-words">
+        {programResult.match ? (
+          <>
+            <span className="text-[#6b7280]">Olası: </span>
+            <span className="font-medium text-[#111827]">
+              {programResult.match.university} — {programResult.match.major}
+            </span>{' '}
+            <span className="font-mono text-[10px] tabular-nums text-[#6b7280]">
+              ({formatRankTr(programResult.match.rank)})
+            </span>
+          </>
+        ) : (
+          <span className="text-[#6b7280]">
+            {programResult.note ?? 'Uygun program bulunamadı'}
+          </span>
+        )}
+      </p>
+    </div>
+  );
 }
 
 export function YksCalculatorApp() {
@@ -235,6 +288,33 @@ export function YksCalculatorApp() {
     report.currentScore.meetsThreshold &&
     report.targetScore.meetsThreshold &&
     report.targetScore.placementScore < report.currentScore.placementScore;
+
+  const currentRank = useMemo(
+    () =>
+      estimateRankFromRawScore(
+        input.track,
+        report.currentScore.rawScore,
+        report.currentScore.meetsThreshold
+      ),
+    [input.track, report.currentScore.rawScore, report.currentScore.meetsThreshold]
+  );
+  const targetRank = useMemo(
+    () =>
+      estimateRankFromRawScore(
+        input.track,
+        report.targetScore.rawScore,
+        report.targetScore.meetsThreshold
+      ),
+    [input.track, report.targetScore.rawScore, report.targetScore.meetsThreshold]
+  );
+  const currentProgram = useMemo(
+    () => findMostLikelyProgram(input.track, currentRank),
+    [input.track, currentRank]
+  );
+  const targetProgram = useMemo(
+    () => findMostLikelyProgram(input.track, targetRank),
+    [input.track, targetRank]
+  );
 
   return (
     <div className="min-h-screen bg-[#fafafa] text-[#111827]">
@@ -389,6 +469,12 @@ export function YksCalculatorApp() {
                           {scoreBounds.min.toFixed(0)}–{scoreBounds.max.toFixed(0)}
                         </span>
                       </div>
+                      <RankMajorCaption
+                        id="current-rank-summary"
+                        estimatedRank={currentRank}
+                        programResult={currentProgram}
+                        meetsThreshold={report.currentScore.meetsThreshold}
+                      />
                     </div>
 
                     <div className="rounded-md border border-[#e4e7ec] bg-[#fafafa] p-3">
@@ -431,6 +517,12 @@ export function YksCalculatorApp() {
                           {scoreBounds.min.toFixed(0)}–{scoreBounds.max.toFixed(0)}
                         </span>
                       </div>
+                      <RankMajorCaption
+                        id="target-rank-summary"
+                        estimatedRank={targetRank}
+                        programResult={targetProgram}
+                        meetsThreshold={report.targetScore.meetsThreshold}
+                      />
                     </div>
                   </div>
                 ) : (
@@ -483,6 +575,12 @@ export function YksCalculatorApp() {
                             : 'Baraj altı'}
                         </span>
                       </div>
+                      <RankMajorCaption
+                        id="current-rank-summary"
+                        estimatedRank={currentRank}
+                        programResult={currentProgram}
+                        meetsThreshold={report.currentScore.meetsThreshold}
+                      />
                     </div>
 
                     <div className="rounded-md border border-[#e4e7ec] bg-[#fafafa] p-3">
@@ -533,6 +631,12 @@ export function YksCalculatorApp() {
                             : 'Baraj altı'}
                         </span>
                       </div>
+                      <RankMajorCaption
+                        id="target-rank-summary"
+                        estimatedRank={targetRank}
+                        programResult={targetProgram}
+                        meetsThreshold={report.targetScore.meetsThreshold}
+                      />
                     </div>
                   </div>
                 )}
@@ -543,6 +647,13 @@ export function YksCalculatorApp() {
                     hesaplanıyor.
                   </p>
                 )}
+
+                <p className="mt-2 text-[10.5px] leading-snug text-[#6b7280]">
+                  Sıralamalar 2026 ÖSYM ham puan yığılma tablosundan, örnek bölümler
+                  2026 YÖK Atlas/ÖSYM verilerinden alınır; tercih için{' '}
+                  <span className="font-medium text-[#4b5563]">yokatlas.yok.gov.tr</span>{' '}
+                  esas alınmalıdır.
+                </p>
               </div>
 
               {/* 3. Time & Diploma essentials */}
