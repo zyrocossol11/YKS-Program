@@ -193,9 +193,22 @@ export function WeeklyPlanSection({ input, report }: WeeklyPlanSectionProps) {
         ))}
       </div>
 
-      <p className="mt-4 text-xs text-[#6b7280]">
-        Mola kuralı (Albulescu et al., 2022): {report.breakPolicy.summary}
-      </p>
+      <div className="mt-4 space-y-1.5 text-xs text-[#6b7280]">
+        <p>
+          <strong className="font-medium text-[#374151]">Mola kuralı (Albulescu et al., 2022):</strong>{' '}
+          {report.breakPolicy.summary}
+        </p>
+        <p>
+          <strong className="font-medium text-[#374151]">Başlama planı (Gollwitzer &amp; Sheeran, 2006; d=0,65):</strong>{' '}
+          Planı uygulamayı kolaylaştırmak için bir tetikleyici yazın: <em>“Eğer saat 18:00 olursa, telefonu diğer odaya bırakıp ilk 50 dk {report.priorities[0]?.shortLabel ?? 'ders'} bloğuna başlayacağım.”</em>
+        </p>
+        {input.track === 'DIL' && (
+          <p>
+            <strong className="font-medium text-[#374151]">YDT notu (Brunmair &amp; Richter, 2019):</strong>{' '}
+            Karma çalışma matematikte faydalıdır (g=0,34); ancak kelime ezberinde bloklu tekrar daha etkilidir (karma: g=−0,39).
+          </p>
+        )}
+      </div>
     </section>
   );
 }

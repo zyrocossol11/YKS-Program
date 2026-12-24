@@ -246,6 +246,81 @@ export function calculateYKSScore(
 }
 
 /**
+ * Valid approximate YKS placement score bounds for a given diploma grade and OBP status.
+ * Raw exam contribution spans 0-400 above the 100 base (100-500), plus 15-60 OBP points.
+ */
+export function getPlacementScoreBounds(
+  diplomaGrade: number,
+  isBrokenOBP: boolean
+): { min: number; max: number; obpContribution: number } {
+  const obp = calculateOBP(diplomaGrade, isBrokenOBP);
+  return {
+    min: round1(100 + obp.contribution),
+    max: round1(500 + obp.contribution),
+    obpContribution: obp.contribution,
+  };
+}
+
+/**
+ * Maps a manually entered YKS placement score back to consistent subject nets for a track.
+ * Preserves the relative shape of referenceNets via monotonic piecewise scaling toward 0 or maxQuestions
+ * so round-tripping through calculateYKSScore matches the requested score accurately.
+ */
+export function scaleNetsToPlacementScore(
+  track: TrackId,
+  desiredPlacementScore: number,
+  diplomaGrade: number,
+  isBrokenOBP: boolean,
+  referenceNets: Record<SubjectKey, number>
+): Record<SubjectKey, number> {
+  const trackDef = TRACK_DEFINITIONS[track];
+  const bounds = getPlacementScoreBounds(diplomaGrade, isBrokenOBP);
+  const clampedPlacement = clamp(desiredPlacementScore, bounds.min, bounds.max);
+  const desiredRawTestPoints = clamp(clampedPlacement - bounds.obpContribution - 100, 0, 400);
+  const targetRatio = desiredRawTestPoints / 400;
+
+  const maxTrackWeight = trackDef.subjects.reduce(
+    (sum, k) => sum + SUBJECT_DEFINITIONS[k].weightShare[track],
+    0
+  );
+
+  const refWeightedRatio =
+    maxTrackWeight > 0
+      ? trackDef.subjects.reduce((sum, k) => {
+          const def = SUBJECT_DEFINITIONS[k];
+          const safeNet = clamp(referenceNets[k] ?? 0, 0, def.maxQuestions);
+          return sum + (safeNet / def.maxQuestions) * def.weightShare[track];
+        }, 0) / maxTrackWeight
+      : 0;
+
+  const next: Record<SubjectKey, number> = { ...referenceNets };
+
+  for (const key of trackDef.subjects) {
+    const def = SUBJECT_DEFINITIONS[key];
+    const refNet = clamp(referenceNets[key] ?? 0, 0, def.maxQuestions);
+    let scaledNet: number;
+
+    if (targetRatio <= 0) {
+      scaledNet = 0;
+    } else if (targetRatio >= 1) {
+      scaledNet = def.maxQuestions;
+    } else if (refWeightedRatio <= 0.001 || refWeightedRatio >= 0.999) {
+      // Flat fallback when reference profile is completely empty or maxed out
+      scaledNet = def.maxQuestions * targetRatio;
+    } else if (targetRatio <= refWeightedRatio) {
+      scaledNet = refNet * (targetRatio / refWeightedRatio);
+    } else {
+      const progress = (targetRatio - refWeightedRatio) / (1 - refWeightedRatio);
+      scaledNet = refNet + (def.maxQuestions - refNet) * progress;
+    }
+
+    next[key] = round2(clamp(scaledNet, 0, def.maxQuestions));
+  }
+
+  return next;
+}
+
+/**
  * Neutral diminishing returns curve informed by Plant, Ericsson, Hill & Asberg (2005)
  * and Nonis & Hudson (2010). Exam prep mixes high-strain problem solving with moderate-load
  * review and timed tests, so efficiency stays high up to ~4h, tapers moderately between 4-6h,

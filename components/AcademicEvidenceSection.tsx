@@ -117,6 +117,31 @@ export function AcademicEvidenceSection() {
         </div>
       </div>
 
+      {/* Honest mistakes log */}
+      <div className="mt-6 rounded-lg border border-[#e4e7ec] bg-white p-5">
+        <h3 className="text-sm font-semibold text-[#111827]">
+          Kabul Edilen Hatalar ve Uygulanan Düzeltmeler
+        </h3>
+        <ul className="mt-3 grid grid-cols-1 gap-2.5 text-xs leading-relaxed text-[#4b5563] sm:grid-cols-2">
+          <li>
+            <strong className="font-medium text-[#111827]">1. Aşırı iyimser bonus saat hatası:</strong>{' '}
+            İlk sürümdeki ×1,24 çarpanı gerçekte var olmayan çalışma saati üretiyordu; ×1,00 referansına çekildi.
+          </li>
+          <li>
+            <strong className="font-medium text-[#111827]">2. Aşırı kötümser çift kesinti hatası:</strong>{' '}
+            İkinci sürüm denemeleri sıfır verimli kayıp sayıp (%20) zorluk katsayısıyla üst üste çarpıyordu; çift kesinti kaldırıldı.
+          </li>
+          <li>
+            <strong className="font-medium text-[#111827]">3. Genelleştirilmiş karma çalışma hatası:</strong>{' '}
+            Brunmair &amp; Richter (2019), karma çalışmanın matematikte yararlı (g=0,34) ama kelime ezberinde olumsuz (g=−0,39) olduğunu gösteriyor; YDT uyarısı eklendi.
+          </li>
+          <li>
+            <strong className="font-medium text-[#111827]">4. Elle sayı yazma hatası:</strong>{' '}
+            Diploma notu ve net kutuları her tuşta sınırlandığı için 85 gibi değerler yazılamıyordu; tüm alanlar virgül destekli gecikmeli doğrulamaya taşındı.
+          </li>
+        </ul>
+      </div>
+
       {/* Verified citations list */}
       <div className="mt-10">
         <h3 className="text-sm font-semibold text-[#111827]">

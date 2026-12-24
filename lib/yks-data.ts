@@ -296,10 +296,10 @@ export const SITE_CRITIQUE_ROWS: CritiqueRow[] = [
   {
     area: 'Alan adı ve güvenilirlik',
     originalIssue:
-      'everycalculators.com yeni ve reklam destekli genel hesaplayıcı dizinidir; otomatik güvenlik analizlerinde düşük güven puanı (~30.7/100) almaktadır ve Cloudflare engeli (HTTP 403) nedeniyle formül kaynakları açıkça denetlenememektedir.',
+      'everycalculators.com reklam ve SEO odaklı çok amaçlı bir hesaplayıcı dizinidir (Scam Detector güven puanı ~30.7/100; gizli WHOIS ve Cloudflare HTTP 403 engeli). Açık kaynak kodlu veya hakemli akademik bir referans değildir; kesin bir dolandırıcılık/zararlı yazılım kanıtı bulunmamakla birlikte yüksek riskli sınav kararları için resmi College Board / ÖSYM kaynaklarının yerini tutamaz.',
     yksFix:
-      'Tüm hesaplama formülleri açık kaynak, istemci tarafında çalışan, üçüncü taraf veri toplamayan ve katsayıları doğrudan arayüzde gösterilen şeffaf bir yapıya taşındı.',
-    citation: 'Scam Detector Domain Trust & Şeffaf Metodoloji İlkesi',
+      'Tüm hesaplama formülleri açık kaynak, istemci tarafında çalışan, üçüncü taraf veri toplamayan ve her katsayısı arayüzde denetlenebilir şeffaf bir yapıya taşındı.',
+    citation: 'Scam Detector & Bağımsız SEO/Araç Dizin İncelemesi',
   },
   {
     area: 'Sınav kuralları uyumsuzluğu',
@@ -453,6 +453,56 @@ export const ACADEMIC_CITATIONS: AcademicCitation[] = [
     roleInCalculator: 'Ayarlanabilir planlama sapma payı (varsayılan %15; %0–%40 arası serbest).',
     keyFinding:
       'Açık uçlu tez planlarında öğrencilerin öngördükleri 33,9 gün yerine 55,5 güne ihtiyaç duyması, sabit tarihli planlarda dahi ölçülü bir sapma payı bırakmanın gerçekçi olduğunu gösterir.',
+  },
+  {
+    id: 'adesope-2017',
+    authors: 'Adesope, O. O., Trevisan, D. A., & Sundararajan, N.',
+    year: 2017,
+    title: 'Rethinking the use of tests: A meta-analysis of practice testing.',
+    journal: 'Review of Educational Research, 87(3), 659–701.',
+    roleInCalculator: 'Pasif tekrar (×0,65) ile aktif geri çağırma (×1,00) göreli oran doğrulaması.',
+    keyFinding:
+      'Geniş kapsamlı meta-analizde deneme/uygulama testleri toplamda Hedges’ g=0,61; yalnızca tekrar okumaya kıyasla g=0,51 anlamlı kalıcılık avantajı sağladı.',
+  },
+  {
+    id: 'brunmair-2019',
+    authors: 'Brunmair, M., & Richter, T.',
+    year: 2019,
+    title: 'Similarity matters: A meta-analysis of interleaved learning and its moderators.',
+    journal: 'Psychological Bulletin, 145(11), 1029–1052.',
+    roleInCalculator: 'Ders türüne göre karma çalışma uyarısı (Matematikte yararlı, kelime ezberinde bloklu daha iyi).',
+    keyFinding:
+      '59 çalışma (8.466 katılımcı) sonucunda karma çalışma genel olarak g=0,42 ve matematikte g=0,34 katkı sağlarken; kelime ezberinde g=−0,39 ile bloklu çalışmanın gerisinde kaldı.',
+  },
+  {
+    id: 'rohrer-2015',
+    authors: 'Rohrer, D., Dedrick, R. F., & Stershic, S.',
+    year: 2015,
+    title: 'Interleaved practice improves mathematics learning.',
+    journal: 'Journal of Educational Psychology, 107(3), 900–908.',
+    roleInCalculator: 'TYT/AYT Matematik bloklarındaki karma soru dağılımının saha kanıtı.',
+    keyFinding:
+      'Gerçek sınıf ortamında yapılan uzun süreli deneyde karma matematik alıştırmaları, gecikmeli sınavda bloklu çözüme kıyasla belirgin başarı artışı üretti.',
+  },
+  {
+    id: 'okano-2019',
+    authors: 'Okano, K., Kaczmarzyk, J. R., Dave, N., Gabrieli, J. D. E., & Grossman, J. C.',
+    year: 2019,
+    title: 'Sleep quality, duration, and consistency are associated with better academic performance in college students.',
+    journal: 'npj Science of Learning, 4, 16 (1–5).',
+    roleInCalculator: 'Düzenli uyku vurgusu (tek gecelik değil, haftalar süren uyku tutarlılığı).',
+    keyFinding:
+      'MIT öğrencileriyle yapılan nesnel takip çalışmasında uyku süresi, kalitesi ve tutarlılığı dönem notlarındaki varyansın yaklaşık %25’ini açıkladı; sınav öncesi tek gece tek başına belirleyici değildi.',
+  },
+  {
+    id: 'gollwitzer-2006',
+    authors: 'Gollwitzer, P. M., & Sheeran, P.',
+    year: 2006,
+    title: 'Implementation intentions and goal achievement: A meta-analysis of effects and processes.',
+    journal: 'Advances in Experimental Social Psychology, 38, 69–119.',
+    roleInCalculator: 'Haftalık programdaki “Eğer–Öyleyse” başlama kuralı önerisi.',
+    keyFinding:
+      '94 bağımsız deneyde “Eğer şu saat/durum olursa şu görevi başlatacağım” biçimindeki somut planların hedefe ulaşmada d=0,65 orta-büyük etki yarattığı doğrulandı.',
   },
 ];
 

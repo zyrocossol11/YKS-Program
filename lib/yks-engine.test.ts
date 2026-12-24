@@ -11,7 +11,9 @@ import {
   calculateYKSScore,
   estimateHoursForNetGap,
   exportScheduleToCSV,
+  getPlacementScoreBounds,
   projectNetForAllocatedHours,
+  scaleNetsToPlacementScore,
 } from './yks-engine';
 import { DEFAULT_CURRENT_NETS, DEFAULT_TARGET_NETS } from './yks-data';
 
@@ -210,4 +212,65 @@ test('exportScheduleToCSV produces properly formatted CSV output', () => {
   const lines = csv.split('\n');
   assert.ok(lines[0].startsWith('Gun,Durum,Ders'));
   assert.ok(lines.length > 7);
+});
+
+test('getPlacementScoreBounds reflects diploma grade and broken OBP accurately', () => {
+  assert.deepEqual(getPlacementScoreBounds(85, false), {
+    min: 151,
+    max: 551,
+    obpContribution: 51,
+  });
+  assert.deepEqual(getPlacementScoreBounds(80, true), {
+    min: 124,
+    max: 524,
+    obpContribution: 24,
+  });
+});
+
+test('scaleNetsToPlacementScore round-trips across all tracks and preserves profile shape', () => {
+  const tracks = ['SAY', 'EA', 'SOZ', 'DIL'] as const;
+  for (const track of tracks) {
+    const scaledLow = scaleNetsToPlacementScore(track, 280, 85, false, DEFAULT_CURRENT_NETS);
+    const scoreLow = calculateYKSScore(track, scaledLow, 85, false);
+    assert.ok(
+      Math.abs(scoreLow.placementScore - 280) <= 0.5,
+      `${track} low expected ~280, got ${scoreLow.placementScore}`
+    );
+
+    const scaledHigh = scaleNetsToPlacementScore(track, 470, 85, false, DEFAULT_CURRENT_NETS);
+    const scoreHigh = calculateYKSScore(track, scaledHigh, 85, false);
+    assert.ok(
+      Math.abs(scoreHigh.placementScore - 470) <= 0.5,
+      `${track} high expected ~470, got ${scoreHigh.placementScore}`
+    );
+  }
+
+  // Relative strength preservation: stronger Turkish than Math stays stronger
+  const scaled = scaleNetsToPlacementScore('SAY', 400, 85, false, DEFAULT_CURRENT_NETS);
+  assert.ok(scaled.tyt_tr / 40 > scaled.tyt_mat / 40);
+
+  // Boundary values & empty reference fallback
+  const emptyNets = {
+    tyt_tr: 0,
+    tyt_mat: 0,
+    tyt_sos: 0,
+    tyt_fen: 0,
+    ayt_mat: 0,
+    ayt_fen: 0,
+    ayt_edsos1: 0,
+    ayt_sos2: 0,
+    ydt: 0,
+  };
+  const fromEmpty = scaleNetsToPlacementScore('SAY', 351, 85, false, emptyNets);
+  const scoreFromEmpty = calculateYKSScore('SAY', fromEmpty, 85, false);
+  assert.ok(Math.abs(scoreFromEmpty.placementScore - 351) <= 0.5);
+
+  const atMin = scaleNetsToPlacementScore('SAY', 100, 85, false, DEFAULT_CURRENT_NETS);
+  assert.equal(atMin.tyt_tr, 0);
+  assert.equal(atMin.ayt_mat, 0);
+
+  const atMax = scaleNetsToPlacementScore('SAY', 560, 85, false, DEFAULT_CURRENT_NETS);
+  assert.equal(atMax.tyt_tr, 40);
+  assert.equal(atMax.ayt_mat, 40);
+  assert.equal(atMax.ayt_fen, 40);
 });

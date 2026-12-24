@@ -1,8 +1,14 @@
 'use client';
 
-import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { motion } from 'motion/react';
-import { AlertTriangle, CheckCircle2, Info, RotateCcw } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  Info,
+  RotateCcw,
+} from 'lucide-react';
 import {
   BASELINE_PACES,
   DEFAULT_CURRENT_NETS,
@@ -14,9 +20,15 @@ import {
   type SubjectKey,
   type TrackId,
 } from '@/lib/yks-data';
-import { buildSimulationReport, type SimulationInput } from '@/lib/yks-engine';
+import {
+  buildSimulationReport,
+  getPlacementScoreBounds,
+  scaleNetsToPlacementScore,
+  type SimulationInput,
+} from '@/lib/yks-engine';
 import { SiteHeader } from './SiteHeader';
 import { SubjectNetEditor } from './SubjectNetEditor';
+import { NumericInput } from './NumericInput';
 import { ScienceCharts } from './ScienceCharts';
 import { WeeklyPlanSection } from './WeeklyPlanSection';
 import { AcademicEvidenceSection } from './AcademicEvidenceSection';
@@ -42,6 +54,12 @@ const DEFAULT_INPUT: SimulationInput = {
 const TRACK_IDS: TrackId[] = ['SAY', 'EA', 'SOZ', 'DIL'];
 const METHOD_IDS: StudyMethod[] = ['passive', 'interleaved', 'active_spaced'];
 const PACE_IDS: BaselinePace[] = ['foundation', 'standard', 'review'];
+const QUICK_DAYS = [
+  { label: '3 ay', days: 90 },
+  { label: '6 ay', days: 180 },
+  { label: '9 ay', days: 270 },
+  { label: '12 ay', days: 365 },
+];
 
 function parseStoredInput(raw: string | null): SimulationInput {
   if (!raw) return DEFAULT_INPUT;
@@ -65,7 +83,10 @@ function parseStoredInput(raw: string | null): SimulationInput {
           ? Math.min(0.4, Math.max(0.0, parsed.frictionRate))
           : DEFAULT_INPUT.frictionRate,
       baselinePace,
-      diplomaGrade: Number(parsed.diplomaGrade) || DEFAULT_INPUT.diplomaGrade,
+      diplomaGrade:
+        typeof parsed.diplomaGrade === 'number' && Number.isFinite(parsed.diplomaGrade)
+          ? Math.min(100, Math.max(50, parsed.diplomaGrade))
+          : DEFAULT_INPUT.diplomaGrade,
       isBrokenOBP: Boolean(parsed.isBrokenOBP),
       studyMethod: parsed.studyMethod,
       currentNets: { ...DEFAULT_CURRENT_NETS, ...(parsed.currentNets ?? {}) },
@@ -104,6 +125,10 @@ export function YksCalculatorApp() {
     getServerSnapshot
   );
 
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showNetEditor, setShowNetEditor] = useState(false);
+  const [showBreakdown, setShowBreakdown] = useState(false);
+
   const input = useMemo(() => parseStoredInput(rawStored), [rawStored]);
 
   const persistInput = useCallback((updater: (prev: SimulationInput) => SimulationInput) => {
@@ -128,6 +153,32 @@ export function YksCalculatorApp() {
     window.dispatchEvent(new Event(STORAGE_EVENT));
   };
 
+  const updateCurrentScore = (desiredScore: number) => {
+    persistInput((prev) => ({
+      ...prev,
+      currentNets: scaleNetsToPlacementScore(
+        prev.track,
+        desiredScore,
+        prev.diplomaGrade,
+        prev.isBrokenOBP,
+        prev.currentNets
+      ),
+    }));
+  };
+
+  const updateTargetScore = (desiredScore: number) => {
+    persistInput((prev) => ({
+      ...prev,
+      targetNets: scaleNetsToPlacementScore(
+        prev.track,
+        desiredScore,
+        prev.diplomaGrade,
+        prev.isBrokenOBP,
+        prev.targetNets
+      ),
+    }));
+  };
+
   const updateCurrentNet = (key: SubjectKey, value: number) => {
     persistInput((prev) => ({
       ...prev,
@@ -143,54 +194,60 @@ export function YksCalculatorApp() {
   };
 
   const coveragePercent = Math.min(100, Math.round(report.coverageRatio * 100));
+  const scoreBounds = useMemo(
+    () => getPlacementScoreBounds(input.diplomaGrade, input.isBrokenOBP),
+    [input.diplomaGrade, input.isBrokenOBP]
+  );
+  const currentPlacementDisplay = report.currentScore.meetsThreshold
+    ? Math.round(report.currentScore.placementScore * 10) / 10
+    : scoreBounds.min;
+  const targetPlacementDisplay = report.targetScore.meetsThreshold
+    ? Math.round(report.targetScore.placementScore * 10) / 10
+    : scoreBounds.min;
+  const currentTotalNet = TRACK_DEFINITIONS[input.track].subjects.reduce(
+    (sum, k) => sum + (input.currentNets[k] ?? 0),
+    0
+  );
+  const targetTotalNet = TRACK_DEFINITIONS[input.track].subjects.reduce(
+    (sum, k) => sum + (input.targetNets[k] ?? 0),
+    0
+  );
+  const isTargetBelowCurrent =
+    report.currentScore.meetsThreshold &&
+    report.targetScore.meetsThreshold &&
+    report.targetScore.placementScore < report.currentScore.placementScore;
 
   return (
     <div className="min-h-screen bg-[#fafafa] text-[#111827]">
       <SiteHeader />
 
       <main>
-        {/* Hero + Calculator two-zone layout */}
         <section
           id="hesaplayici"
-          className="mx-auto max-w-6xl scroll-mt-20 px-4 py-10 sm:px-6 lg:px-8"
+          className="mx-auto max-w-6xl scroll-mt-20 px-4 py-8 sm:px-6 lg:px-8"
         >
           <motion.div
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-            className="max-w-3xl"
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            className="max-w-2xl"
           >
-            <h1 className="text-[clamp(1.9rem,3.6vw,2.75rem)] font-semibold leading-[1.15] tracking-tight text-[#111827] text-balance">
-              YKS için kanıta dayalı çalışma programı hesaplayıcısı
+            <h1 className="text-[clamp(1.75rem,3.2vw,2.4rem)] font-semibold leading-[1.15] tracking-tight text-[#111827] text-balance">
+              15 saniyede YKS çalışma ve puan tahmini
             </h1>
-            <p className="mt-3 text-base leading-relaxed text-[#4b5563] text-pretty">
-              YKS’de hesap makinesi yasaktır; bu nedenle SAT araçlarındaki formül kısayolları
-              yerine ÖSYM ağırlıkları, azalan verim, uyku pekiştirmesi ve aralıklı tekrar
-              bilimine göre haftalık plan ve tahmini puan aralığı üretir.
+            <p className="mt-2 text-sm leading-relaxed text-[#4b5563] text-pretty">
+              Puan türünü, mevcut ve hedef puanını, günlük süreni gir; gerisi ÖSYM
+              kuralları ve 15 akademik çalışmanın verileriyle anında hesaplansın.
             </p>
-            <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 no-print">
-              <a
-                href="#haftalik-plan"
-                className="inline-flex items-center rounded-md bg-[#1e3a5f] px-4 py-2 text-sm font-medium text-white hover:bg-[#162c49] transition-colors whitespace-nowrap shrink-0"
-              >
-                Haftalık Planı Gör
-              </a>
-              <a
-                href="#akademik-temel"
-                className="text-sm font-medium text-[#1e3a5f] underline-offset-4 hover:underline whitespace-nowrap shrink-0"
-              >
-                Güvenilirlik analizi ve kaynaklar
-              </a>
-            </div>
           </motion.div>
 
           {/* Main 2-column calculator grid */}
-          <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
-            {/* Left column: Simple Inputs */}
+          <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+            {/* Left column: Ultra-fast 4-step essentials + collapsible details */}
             <div className="min-w-0 lg:col-span-7 rounded-lg border border-[#e4e7ec] bg-white p-5 sm:p-6">
-              <div className="flex items-center justify-between gap-4 border-b border-[#e4e7ec] pb-4">
-                <h2 className="text-base font-semibold text-[#111827]">
-                  Sınav ve Tempo Bilgileri
+              <div className="flex items-center justify-between gap-4 border-b border-[#e4e7ec] pb-3">
+                <h2 className="text-sm font-semibold text-[#111827]">
+                  Hızlı Kurulum
                 </h2>
                 <button
                   type="button"
@@ -202,13 +259,13 @@ export function YksCalculatorApp() {
                 </button>
               </div>
 
-              {/* Track selector */}
-              <div className="mt-5">
+              {/* 1. Track selector */}
+              <div className="mt-4">
                 <span className="block text-xs font-medium text-[#4b5563]">
-                  Puan Türü
+                  1. Puan türü
                 </span>
                 <div
-                  className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-1 rounded-md bg-[#f4f5f7] p-1"
+                  className="mt-1.5 grid grid-cols-4 gap-1 rounded-md bg-[#f4f5f7] p-1"
                   role="group"
                   aria-label="YKS puan türü seçimi"
                 >
@@ -220,28 +277,135 @@ export function YksCalculatorApp() {
                         type="button"
                         aria-pressed={active}
                         onClick={() => persistInput((prev) => ({ ...prev, track: tid }))}
-                        className={`rounded px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        className={`rounded px-2 py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                           active
                             ? 'bg-white text-[#111827] shadow-xs'
                             : 'text-[#4b5563] hover:text-[#111827]'
                         }`}
                       >
-                        {TRACK_DEFINITIONS[tid].name} ({TRACK_DEFINITIONS[tid].shortName})
+                        {TRACK_DEFINITIONS[tid].shortName}
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              {/* Sliders grid */}
-              <div className="mt-6 grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
+              {/* 2. Manual current and target placement scores */}
+              <div className="mt-5">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-xs font-medium text-[#4b5563]">
+                    2. Mevcut ve hedef yerleştirme puanı
+                  </span>
+                  <span className="font-mono text-[11px] tabular-nums text-[#6b7280]">
+                    Aralık: {scoreBounds.min.toFixed(0)}–{scoreBounds.max.toFixed(0)} (OBP dahil)
+                  </span>
+                </div>
+                <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="rounded-md border border-[#e4e7ec] bg-[#fafafa] p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="current-score-input"
+                        className="text-xs font-medium text-[#374151]"
+                      >
+                        Mevcut puan
+                      </label>
+                      <NumericInput
+                        id="current-score-input"
+                        value={currentPlacementDisplay}
+                        min={scoreBounds.min}
+                        max={scoreBounds.max}
+                        step={0.1}
+                        allowDecimals
+                        ariaLabel="Mevcut yerleştirme puanı"
+                        onCommit={updateCurrentScore}
+                        className="w-24 rounded border border-[#d1d5db] bg-white px-2.5 py-1 text-right font-mono text-sm font-medium tabular-nums text-[#111827] focus:border-[#1e3a5f] focus:outline-none focus:ring-1 focus:ring-[#1e3a5f]"
+                      />
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Mevcut yerleştirme puanı kaydırıcısı"
+                      min={scoreBounds.min}
+                      max={scoreBounds.max}
+                      step={1}
+                      value={currentPlacementDisplay}
+                      onChange={(e) => updateCurrentScore(Number(e.target.value))}
+                      className="mt-2.5 w-full cursor-pointer"
+                    />
+                    <div className="mt-1 flex items-baseline justify-between text-[11px] text-[#6b7280]">
+                      <span className="font-mono tabular-nums">
+                        {report.currentScore.meetsThreshold
+                          ? `≈ ${currentTotalNet.toFixed(1).replace('.', ',')} net`
+                          : 'Baraj altı'}
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {report.currentScore.meetsThreshold
+                          ? `Ham ${report.currentScore.rawScore.toFixed(1).replace('.', ',')}`
+                          : 'En az 0,5 net'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-md border border-[#e4e7ec] bg-[#fafafa] p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="target-score-input"
+                        className="text-xs font-medium text-[#374151]"
+                      >
+                        Hedef puan
+                      </label>
+                      <NumericInput
+                        id="target-score-input"
+                        value={targetPlacementDisplay}
+                        min={scoreBounds.min}
+                        max={scoreBounds.max}
+                        step={0.1}
+                        allowDecimals
+                        ariaLabel="Hedef yerleştirme puanı"
+                        onCommit={updateTargetScore}
+                        className="w-24 rounded border border-[#d1d5db] bg-white px-2.5 py-1 text-right font-mono text-sm font-medium tabular-nums text-[#111827] focus:border-[#1e3a5f] focus:outline-none focus:ring-1 focus:ring-[#1e3a5f]"
+                      />
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Hedef yerleştirme puanı kaydırıcısı"
+                      min={scoreBounds.min}
+                      max={scoreBounds.max}
+                      step={1}
+                      value={targetPlacementDisplay}
+                      onChange={(e) => updateTargetScore(Number(e.target.value))}
+                      className="mt-2.5 w-full cursor-pointer"
+                    />
+                    <div className="mt-1 flex items-baseline justify-between text-[11px] text-[#6b7280]">
+                      <span className="font-mono tabular-nums">
+                        {report.targetScore.meetsThreshold
+                          ? `≈ ${targetTotalNet.toFixed(1).replace('.', ',')} net`
+                          : 'Baraj altı'}
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {report.targetScore.meetsThreshold
+                          ? `Ham ${report.targetScore.rawScore.toFixed(1).replace('.', ',')}`
+                          : 'En az 0,5 net'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                {isTargetBelowCurrent && (
+                  <p className="mt-1.5 text-[11px] text-[#6b7280]">
+                    Hedef puan mevcut puanın altında; ek çalışma açığı 0 saat olarak
+                    hesaplanıyor.
+                  </p>
+                )}
+              </div>
+
+              {/* 3. Time & Diploma essentials */}
+              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <div className="flex items-baseline justify-between gap-2">
                     <label
                       htmlFor="days-input"
                       className="text-xs font-medium text-[#4b5563]"
                     >
-                      Sınava kalan gün
+                      3. Sınava kalan süre
                     </label>
                     <span className="font-mono text-sm font-medium tabular-nums text-[#111827]">
                       {input.daysUntilExam} gün
@@ -262,35 +426,24 @@ export function YksCalculatorApp() {
                     }
                     className="mt-2 w-full cursor-pointer"
                   />
-                </div>
-
-                <div>
-                  <div className="flex items-baseline justify-between gap-2">
-                    <label
-                      htmlFor="study-days-input"
-                      className="text-xs font-medium text-[#4b5563]"
-                    >
-                      Haftalık çalışma günü
-                    </label>
-                    <span className="font-mono text-sm font-medium tabular-nums text-[#111827]">
-                      {input.studyDaysPerWeek} gün/hf
-                    </span>
+                  <div className="mt-1.5 flex items-center gap-1.5">
+                    {QUICK_DAYS.map((opt) => (
+                      <button
+                        key={opt.days}
+                        type="button"
+                        onClick={() =>
+                          persistInput((prev) => ({ ...prev, daysUntilExam: opt.days }))
+                        }
+                        className={`rounded px-2 py-0.5 text-[11px] transition-colors cursor-pointer ${
+                          input.daysUntilExam === opt.days
+                            ? 'bg-[#1e3a5f] text-white'
+                            : 'bg-[#f4f5f7] text-[#4b5563] hover:text-[#111827]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
                   </div>
-                  <input
-                    id="study-days-input"
-                    type="range"
-                    min={3}
-                    max={7}
-                    step={1}
-                    value={input.studyDaysPerWeek}
-                    onChange={(e) =>
-                      persistInput((prev) => ({
-                        ...prev,
-                        studyDaysPerWeek: Number(e.target.value),
-                      }))
-                    }
-                    className="mt-2 w-full cursor-pointer"
-                  />
                 </div>
 
                 <div>
@@ -299,7 +452,7 @@ export function YksCalculatorApp() {
                       htmlFor="hours-input"
                       className="text-xs font-medium text-[#4b5563]"
                     >
-                      Günlük planlanan süre
+                      4. Günlük çalışma süresi
                     </label>
                     <span className="font-mono text-sm font-medium tabular-nums text-[#111827]">
                       {input.dailyRawHours.toFixed(1)} saat
@@ -320,99 +473,41 @@ export function YksCalculatorApp() {
                     }
                     className="mt-2 w-full cursor-pointer"
                   />
-                </div>
-
-                <div>
-                  <div className="flex items-baseline justify-between gap-2">
-                    <label
-                      htmlFor="sleep-input"
-                      className="text-xs font-medium text-[#4b5563]"
-                    >
-                      Günlük uyku süresi
-                    </label>
-                    <span className="font-mono text-sm font-medium tabular-nums text-[#111827]">
-                      {input.sleepHours.toFixed(1)} saat
+                  <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#6b7280]">
+                    <span className="font-mono tabular-nums">
+                      Etkin: {report.effectiveDailyHours.toFixed(1)} sa/gün
+                    </span>
+                    <span className="font-mono tabular-nums">
+                      {input.studyDaysPerWeek} gün/hf
                     </span>
                   </div>
-                  <input
-                    id="sleep-input"
-                    type="range"
-                    min={4}
-                    max={10}
-                    step={0.5}
-                    value={input.sleepHours}
-                    onChange={(e) =>
-                      persistInput((prev) => ({
-                        ...prev,
-                        sleepHours: Number(e.target.value),
-                      }))
-                    }
-                    className="mt-2 w-full cursor-pointer"
-                  />
-                </div>
-
-                <div className="sm:col-span-2 pt-1">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <label
-                      htmlFor="friction-input"
-                      className="text-xs font-medium text-[#4b5563]"
-                    >
-                      Planlama sapma payı (hastalık, sınav haftası, ertelenen günler)
-                    </label>
-                    <span className="font-mono text-sm font-medium tabular-nums text-[#111827]">
-                      %{Math.round((input.frictionRate ?? 0.15) * 100)}
-                    </span>
-                  </div>
-                  <input
-                    id="friction-input"
-                    type="range"
-                    min={0}
-                    max={40}
-                    step={1}
-                    value={Math.round((input.frictionRate ?? 0.15) * 100)}
-                    onChange={(e) =>
-                      persistInput((prev) => ({
-                        ...prev,
-                        frictionRate: Number(e.target.value) / 100,
-                      }))
-                    }
-                    className="mt-2 w-full cursor-pointer"
-                  />
-                  <p className="mt-1 text-[11px] text-[#6b7280]">
-                    Buehler et al. (1994) referansıyla varsayılan %15; saf teorik tavan için %0 seçilebilir. Zamanlı denemeler aktif test payına dahildir, ayrıca kesilmez.
-                  </p>
                 </div>
               </div>
 
-              {/* OBP Row */}
-              <div className="mt-6 flex flex-col gap-3 border-t border-[#e4e7ec] pt-5 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-wrap items-center gap-3">
+              {/* 4. Diploma grade (bug-free typing) */}
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#e4e7ec] pt-4">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <label
                     htmlFor="diploma-input"
-                    className="text-xs font-medium text-[#4b5563] whitespace-nowrap"
+                    className="text-xs font-medium text-[#4b5563]"
                   >
-                    Diploma notu
+                    Diploma notu (50–100)
                   </label>
-                  <input
+                  <NumericInput
                     id="diploma-input"
-                    type="number"
+                    value={input.diplomaGrade}
                     min={50}
                     max={100}
                     step={0.5}
-                    value={input.diplomaGrade}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      if (!Number.isNaN(val)) {
-                        persistInput((prev) => ({
-                          ...prev,
-                          diplomaGrade: Math.min(100, Math.max(50, val)),
-                        }));
-                      }
-                    }}
+                    allowDecimals
+                    ariaLabel="Diploma notu"
+                    onCommit={(val) =>
+                      persistInput((prev) => ({ ...prev, diplomaGrade: val }))
+                    }
                     className="w-20 rounded border border-[#d1d5db] bg-white px-2.5 py-1.5 text-right font-mono text-sm tabular-nums text-[#111827] focus:border-[#1e3a5f] focus:outline-none focus:ring-1 focus:ring-[#1e3a5f]"
                   />
                   <span className="font-mono text-xs tabular-nums text-[#6b7280]">
-                    → +{report.currentScore.obpContribution.toFixed(2)} puan
+                    → +{report.currentScore.obpContribution.toFixed(1).replace('.', ',')} p
                   </span>
                 </div>
 
@@ -425,106 +520,244 @@ export function YksCalculatorApp() {
                     }
                     className="h-4 w-4 rounded border-[#d1d5db] accent-[#1e3a5f]"
                   />
-                  Kırık OBP (geçen yıl yerleştim)
+                  Kırık OBP
                 </label>
               </div>
 
-              {/* Baseline Pace Selector */}
-              <div className="mt-6 border-t border-[#e4e7ec] pt-5">
-                <span className="block text-xs font-medium text-[#4b5563]">
-                  Başlangıç Altyapısı (Öğrenme Hızı)
-                </span>
-                <div
-                  className="mt-2 grid grid-cols-1 gap-1 rounded-md bg-[#f4f5f7] p-1 sm:grid-cols-3"
-                  role="group"
-                  aria-label="Başlangıç altyapısı seçimi"
+              {/* Collapsible: Individual subject nets */}
+              <div className="mt-4 border-t border-[#e4e7ec] pt-3">
+                <button
+                  type="button"
+                  aria-expanded={showNetEditor}
+                  onClick={() => setShowNetEditor((v) => !v)}
+                  className="flex w-full items-center justify-between gap-3 py-1.5 text-left cursor-pointer"
                 >
-                  {PACE_IDS.map((pid) => {
-                    const meta = BASELINE_PACES[pid];
-                    const active = (input.baselinePace ?? 'standard') === pid;
-                    return (
-                      <button
-                        key={pid}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() =>
-                          persistInput((prev) => ({ ...prev, baselinePace: pid }))
-                        }
-                        className={`rounded px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                          active
-                            ? 'bg-white text-[#111827] shadow-xs'
-                            : 'text-[#4b5563] hover:text-[#111827]'
-                        }`}
-                      >
-                        {meta.shortLabel} (×{meta.multiplier.toFixed(2)})
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="mt-1.5 text-[11px] text-[#6b7280]">
-                  {BASELINE_PACES[input.baselinePace ?? 'standard'].summary}
-                </p>
+                  <div>
+                    <span className="text-xs font-semibold text-[#111827]">
+                      Ders bazlı netleri elle düzenle
+                    </span>
+                    <span className="ml-2 font-mono text-xs tabular-nums text-[#6b7280]">
+                      ({currentTotalNet.toFixed(1).replace('.', ',')} →{' '}
+                      {targetTotalNet.toFixed(1).replace('.', ',')} toplam net)
+                    </span>
+                  </div>
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 text-[#6b7280] transition-transform ${
+                      showNetEditor ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+                {showNetEditor && (
+                  <div className="mt-2">
+                    <SubjectNetEditor
+                      track={input.track}
+                      currentNets={input.currentNets}
+                      targetNets={input.targetNets}
+                      onChangeCurrent={updateCurrentNet}
+                      onChangeTarget={updateTargetNet}
+                    />
+                  </div>
+                )}
               </div>
 
-              {/* Study Method Selector */}
-              <div className="mt-6 border-t border-[#e4e7ec] pt-5">
-                <span className="block text-xs font-medium text-[#4b5563]">
-                  Çalışma Yöntemi (Göreli Kalıcılık Katsayısı)
-                </span>
-                <div
-                  className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3"
-                  role="group"
-                  aria-label="Çalışma yöntemi seçimi"
+              {/* Collapsible: Advanced parameters */}
+              <div className="mt-3 border-t border-[#e4e7ec] pt-3">
+                <button
+                  type="button"
+                  aria-expanded={showAdvanced}
+                  onClick={() => setShowAdvanced((v) => !v)}
+                  className="flex w-full items-center justify-between gap-3 py-1.5 text-left cursor-pointer"
                 >
-                  {METHOD_IDS.map((mid) => {
-                    const meta = STUDY_METHODS[mid];
-                    const active = input.studyMethod === mid;
-                    return (
-                      <button
-                        key={mid}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() =>
-                          persistInput((prev) => ({ ...prev, studyMethod: mid }))
-                        }
-                        className={`rounded-md border px-3 py-2.5 text-left transition-colors cursor-pointer ${
-                          active
-                            ? 'border-[#1e3a5f] bg-[#1e3a5f]/5 text-[#111827]'
-                            : 'border-[#e4e7ec] bg-white text-[#4b5563] hover:border-[#cbd5e1]'
-                        }`}
-                      >
+                  <div className="min-w-0">
+                    <span className="text-xs font-semibold text-[#111827]">
+                      İnce ayarlar
+                    </span>
+                    <span className="ml-2 text-xs text-[#6b7280]">
+                      {input.studyDaysPerWeek} gün · {input.sleepHours.toFixed(1)}s uyku · %
+                      {Math.round((input.frictionRate ?? 0.15) * 100)} sapma ·{' '}
+                      {BASELINE_PACES[input.baselinePace ?? 'standard'].shortLabel} ·{' '}
+                      {STUDY_METHODS[input.studyMethod].shortLabel}
+                    </span>
+                  </div>
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 text-[#6b7280] transition-transform ${
+                      showAdvanced ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+
+                {showAdvanced && (
+                  <div className="mt-4 space-y-5 pb-1">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                      <div>
                         <div className="flex items-baseline justify-between gap-2">
-                          <span className="text-xs font-semibold">{meta.shortLabel}</span>
-                          <span className="font-mono text-[11px] tabular-nums text-[#1e3a5f]">
-                            ×{meta.retentionMultiplier.toFixed(2)}
+                          <label
+                            htmlFor="study-days-input"
+                            className="text-xs font-medium text-[#4b5563]"
+                          >
+                            Haftalık gün
+                          </label>
+                          <span className="font-mono text-xs font-medium tabular-nums text-[#111827]">
+                            {input.studyDaysPerWeek} gün
                           </span>
                         </div>
-                        <p className="mt-1 text-[11px] leading-snug text-[#6b7280]">
-                          {meta.evidenceTag}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="mt-2 text-xs text-[#6b7280]">
-                  {STUDY_METHODS[input.studyMethod].summary}
-                </p>
-              </div>
+                        <input
+                          id="study-days-input"
+                          type="range"
+                          min={3}
+                          max={7}
+                          step={1}
+                          value={input.studyDaysPerWeek}
+                          onChange={(e) =>
+                            persistInput((prev) => ({
+                              ...prev,
+                              studyDaysPerWeek: Number(e.target.value),
+                            }))
+                          }
+                          className="mt-2 w-full cursor-pointer"
+                        />
+                      </div>
 
-              {/* Net editor table */}
-              <SubjectNetEditor
-                track={input.track}
-                currentNets={input.currentNets}
-                targetNets={input.targetNets}
-                onChangeCurrent={updateCurrentNet}
-                onChangeTarget={updateTargetNet}
-              />
+                      <div>
+                        <div className="flex items-baseline justify-between gap-2">
+                          <label
+                            htmlFor="sleep-input"
+                            className="text-xs font-medium text-[#4b5563]"
+                          >
+                            Günlük uyku
+                          </label>
+                          <span className="font-mono text-xs font-medium tabular-nums text-[#111827]">
+                            {input.sleepHours.toFixed(1)} sa
+                          </span>
+                        </div>
+                        <input
+                          id="sleep-input"
+                          type="range"
+                          min={4}
+                          max={10}
+                          step={0.5}
+                          value={input.sleepHours}
+                          onChange={(e) =>
+                            persistInput((prev) => ({
+                              ...prev,
+                              sleepHours: Number(e.target.value),
+                            }))
+                          }
+                          className="mt-2 w-full cursor-pointer"
+                        />
+                      </div>
+
+                      <div>
+                        <div className="flex items-baseline justify-between gap-2">
+                          <label
+                            htmlFor="friction-input"
+                            className="text-xs font-medium text-[#4b5563]"
+                          >
+                            Sapma payı
+                          </label>
+                          <span className="font-mono text-xs font-medium tabular-nums text-[#111827]">
+                            %{Math.round((input.frictionRate ?? 0.15) * 100)}
+                          </span>
+                        </div>
+                        <input
+                          id="friction-input"
+                          type="range"
+                          min={0}
+                          max={40}
+                          step={1}
+                          value={Math.round((input.frictionRate ?? 0.15) * 100)}
+                          onChange={(e) =>
+                            persistInput((prev) => ({
+                              ...prev,
+                              frictionRate: Number(e.target.value) / 100,
+                            }))
+                          }
+                          className="mt-2 w-full cursor-pointer"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className="block text-xs font-medium text-[#4b5563]">
+                        Başlangıç altyapısı
+                      </span>
+                      <div
+                        className="mt-1.5 grid grid-cols-3 gap-1 rounded-md bg-[#f4f5f7] p-1"
+                        role="group"
+                        aria-label="Başlangıç altyapısı seçimi"
+                      >
+                        {PACE_IDS.map((pid) => {
+                          const meta = BASELINE_PACES[pid];
+                          const active = (input.baselinePace ?? 'standard') === pid;
+                          return (
+                            <button
+                              key={pid}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() =>
+                                persistInput((prev) => ({ ...prev, baselinePace: pid }))
+                              }
+                              className={`rounded px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                                active
+                                  ? 'bg-white text-[#111827] shadow-xs'
+                                  : 'text-[#4b5563] hover:text-[#111827]'
+                              }`}
+                            >
+                              {meta.shortLabel} (×{meta.multiplier.toFixed(2)})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className="block text-xs font-medium text-[#4b5563]">
+                        Çalışma yöntemi
+                      </span>
+                      <div
+                        className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-3"
+                        role="group"
+                        aria-label="Çalışma yöntemi seçimi"
+                      >
+                        {METHOD_IDS.map((mid) => {
+                          const meta = STUDY_METHODS[mid];
+                          const active = input.studyMethod === mid;
+                          return (
+                            <button
+                              key={mid}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() =>
+                                persistInput((prev) => ({ ...prev, studyMethod: mid }))
+                              }
+                              className={`rounded-md border px-3 py-2 text-left transition-colors cursor-pointer ${
+                                active
+                                  ? 'border-[#1e3a5f] bg-[#1e3a5f]/5 text-[#111827]'
+                                  : 'border-[#e4e7ec] bg-white text-[#4b5563] hover:border-[#cbd5e1]'
+                              }`}
+                            >
+                              <div className="flex items-baseline justify-between gap-2">
+                                <span className="text-xs font-semibold">{meta.shortLabel}</span>
+                                <span className="font-mono text-[11px] tabular-nums text-[#1e3a5f]">
+                                  ×{meta.retentionMultiplier.toFixed(2)}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Right column: Clean Live Summary */}
             <aside
               aria-label="Hesaplanan sonuç özeti"
-              className="min-w-0 lg:col-span-5 lg:sticky lg:top-20 space-y-5"
+              className="min-w-0 lg:col-span-5 lg:sticky lg:top-20"
             >
               <div className="rounded-lg border border-[#e4e7ec] bg-white p-5 sm:p-6">
                 <div className="flex items-center justify-between gap-3">
@@ -549,7 +782,7 @@ export function YksCalculatorApp() {
                   </span>
                 </div>
 
-                <div className="mt-3 flex flex-wrap items-baseline gap-2.5">
+                <div className="mt-2.5 flex flex-wrap items-baseline gap-2.5">
                   <span className="font-mono text-4xl font-semibold tracking-tight tabular-nums text-[#111827]">
                     {report.projectedScore.meetsThreshold
                       ? report.projectedScore.placementScore.toFixed(1).replace('.', ',')
@@ -580,75 +813,30 @@ export function YksCalculatorApp() {
                   </p>
                 )}
 
-                <p className="mt-2 text-xs leading-relaxed text-[#4b5563]">
-                  Hedef:{' '}
-                  <span className="font-mono font-medium tabular-nums text-[#111827]">
-                    {report.targetScore.meetsThreshold
-                      ? report.targetScore.placementScore.toFixed(1).replace('.', ',')
-                      : '—'}
-                  </span>
-                  {report.scoreShortfall > 0 && (
-                    <span className="font-mono font-medium tabular-nums text-[#991b1b]">
-                      {' '}
-                      (−{report.scoreShortfall.toFixed(1).replace('.', ',')} puan)
-                    </span>
-                  )}{' '}
-                  · Mevcut:{' '}
-                  <span className="font-mono tabular-nums text-[#111827]">
-                    {report.currentScore.meetsThreshold
-                      ? report.currentScore.placementScore.toFixed(1).replace('.', ',')
-                      : 'Baraj altı'}
-                  </span>
-                </p>
-
-                <p className="mt-3 text-xs leading-relaxed text-[#374151]">
-                  {report.verdictSummary}
-                </p>
-
-                {/* Objective hours accounting */}
-                <dl className="mt-5 divide-y divide-[#e4e7ec] border-t border-[#e4e7ec] text-xs">
-                  <div className="flex items-baseline justify-between py-2.5">
-                    <dt className="text-[#4b5563]">Toplam ham planlanan süre</dt>
-                    <dd className="font-mono tabular-nums text-[#6b7280]">
-                      {Math.round(report.deductions.rawHoursRemaining)} sa
-                    </dd>
-                  </div>
-                  <div className="flex items-baseline justify-between py-2.5">
-                    <dt className="text-[#4b5563]">Odak eğrisi, uyku ve yöntem sonrası</dt>
-                    <dd className="font-mono tabular-nums text-[#374151]">
-                      {Math.round(report.deductions.afterRestPenaltyHours)} sa
-                      {report.restDayPenaltyFactor < 1 && (
-                        <span className="ml-1 text-[#92400e]">(−%6 dinlenme)</span>
-                      )}
-                    </dd>
-                  </div>
-                  <div className="flex items-baseline justify-between py-2.5">
-                    <dt className="text-[#4b5563]">
-                      Sapma payı (−%{Math.round(report.frictionRate * 100)}) sonrası net süre
-                    </dt>
-                    <dd className="font-mono font-medium tabular-nums text-[#111827]">
-                      {Math.round(report.totalEffectiveHoursRemaining)} sa
-                    </dd>
-                  </div>
-                  <div className="flex items-baseline justify-between py-2.5">
-                    <dt className="text-[#4b5563]">Hedef netler için gereken</dt>
-                    <dd className="font-mono font-medium tabular-nums text-[#111827]">
-                      {Math.round(report.totalEffectiveHoursNeeded)} sa
-                    </dd>
-                  </div>
-                  <div className="flex items-baseline justify-between py-2.5">
-                    <dt className="text-[#4b5563]">Optimal tekrar aralığı (ISI)</dt>
+                <dl className="mt-4 divide-y divide-[#e4e7ec] border-t border-[#e4e7ec] text-xs">
+                  <div className="flex items-baseline justify-between py-2">
+                    <dt className="text-[#4b5563]">Mevcut → Hedef</dt>
                     <dd className="font-mono tabular-nums text-[#111827]">
-                      {report.spacing.optimalIntervalDays} gün{' '}
-                      <span className="text-[#6b7280]">
-                        (%{Math.round(report.spacing.optimalGapRatio * 100)})
-                      </span>
+                      {report.currentScore.meetsThreshold
+                        ? report.currentScore.placementScore.toFixed(1).replace('.', ',')
+                        : 'Baraj altı'}{' '}
+                      →{' '}
+                      {report.targetScore.meetsThreshold
+                        ? report.targetScore.placementScore.toFixed(1).replace('.', ',')
+                        : '—'}
+                    </dd>
+                  </div>
+                  <div className="flex items-baseline justify-between py-2">
+                    <dt className="text-[#4b5563]">Net etkin süre / Gereken</dt>
+                    <dd className="font-mono font-medium tabular-nums text-[#111827]">
+                      {Math.round(report.totalEffectiveHoursRemaining)} /{' '}
+                      {Math.round(report.totalEffectiveHoursNeeded)} sa
                     </dd>
                   </div>
                 </dl>
 
                 {/* Progress bar */}
-                <div className="mt-4">
+                <div className="mt-3">
                   <div className="flex items-baseline justify-between text-xs text-[#6b7280]">
                     <span>Kapasite / hedef oranı</span>
                     <span className="font-mono tabular-nums text-[#111827]">
@@ -670,29 +858,64 @@ export function YksCalculatorApp() {
                   </div>
                 </div>
 
-                {/* Spacing advice */}
-                <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-[#4b5563]">
-                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#1e3a5f]" aria-hidden="true" />
-                  <span>{report.spacing.retentionNote}</span>
-                </p>
+                <div className="mt-4 flex items-center gap-3 no-print">
+                  <a
+                    href="#haftalik-plan"
+                    className="inline-flex flex-1 items-center justify-center rounded-md bg-[#1e3a5f] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#162c49] transition-colors"
+                  >
+                    Haftalık Planı Gör
+                  </a>
+                  <button
+                    type="button"
+                    aria-expanded={showBreakdown}
+                    onClick={() => setShowBreakdown((v) => !v)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#4b5563] hover:text-[#111827] cursor-pointer whitespace-nowrap"
+                  >
+                    Hesap detayı
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform ${
+                        showBreakdown ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
 
-                {/* Neutral calculation notes */}
-                {report.warnings.length > 0 && (
-                  <div className="mt-5 border-t border-[#e4e7ec] pt-4 space-y-2">
-                    <h3 className="text-xs font-semibold text-[#111827]">
-                      Hesaplama Notları
-                    </h3>
-                    <ul className="space-y-2 text-xs leading-relaxed text-[#4b5563]">
-                      {report.warnings.map((w) => (
-                        <li key={w} className="flex items-start gap-2">
-                          <Info
-                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#64748b]"
-                            aria-hidden="true"
-                          />
-                          <span>{w}</span>
-                        </li>
-                      ))}
-                    </ul>
+                {showBreakdown && (
+                  <div className="mt-4 border-t border-[#e4e7ec] pt-3 space-y-2.5 text-xs">
+                    <p className="leading-relaxed text-[#374151]">
+                      {report.verdictSummary}
+                    </p>
+                    <dl className="divide-y divide-[#e4e7ec] text-xs">
+                      <div className="flex items-baseline justify-between py-1.5">
+                        <dt className="text-[#4b5563]">Ham planlanan süre</dt>
+                        <dd className="font-mono tabular-nums text-[#6b7280]">
+                          {Math.round(report.deductions.rawHoursRemaining)} sa
+                        </dd>
+                      </div>
+                      <div className="flex items-baseline justify-between py-1.5">
+                        <dt className="text-[#4b5563]">Odak, uyku ve yöntem sonrası</dt>
+                        <dd className="font-mono tabular-nums text-[#374151]">
+                          {Math.round(report.deductions.afterRestPenaltyHours)} sa
+                        </dd>
+                      </div>
+                      <div className="flex items-baseline justify-between py-1.5">
+                        <dt className="text-[#4b5563]">Optimal tekrar aralığı (ISI)</dt>
+                        <dd className="font-mono tabular-nums text-[#111827]">
+                          {report.spacing.optimalIntervalDays} gün (%
+                          {Math.round(report.spacing.optimalGapRatio * 100)})
+                        </dd>
+                      </div>
+                    </dl>
+                    {report.warnings.map((w) => (
+                      <p key={w} className="flex items-start gap-2 text-[#4b5563]">
+                        <Info
+                          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#64748b]"
+                          aria-hidden="true"
+                        />
+                        <span>{w}</span>
+                      </p>
+                    ))}
                   </div>
                 )}
               </div>
