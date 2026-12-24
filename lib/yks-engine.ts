@@ -10,6 +10,23 @@ import {
   type TrackId,
 } from './yks-data';
 
+export interface MockExamEntry {
+  id: string;
+  net: number;
+  /** Effective study hours accumulated since the previous mock (ignored for index 0) */
+  hoursSincePrev: number;
+}
+
+export interface TauCalibrationResult {
+  subjectKey: SubjectKey;
+  usedDefault: boolean;
+  tau: number;
+  defaultTau: number;
+  rSquared: number | null;
+  pairCount: number;
+  reason: string;
+}
+
 export interface SimulationInput {
   track: TrackId;
   daysUntilExam: number;
@@ -25,6 +42,8 @@ export interface SimulationInput {
   studyMethod: StudyMethod;
   currentNets: Record<SubjectKey, number>;
   targetNets: Record<SubjectKey, number>;
+  /** Optional per-subject mock exam entries used to estimate personal τ */
+  subjectMocks?: Partial<Record<SubjectKey, MockExamEntry[]>>;
 }
 
 export interface ScoreBreakdown {
@@ -61,13 +80,21 @@ export interface SubjectPriority {
   cognitiveLoad: 'high' | 'medium';
   currentNet: number;
   targetNet: number;
+  effectiveTargetNet: number;
+  cappedAtCeiling: boolean;
   projectedNet: number;
   maxQuestions: number;
   netGap: number;
   weightShare: number;
+  tau: number;
+  tauIsCalibrated: boolean;
   marginalPointsPerNet: number;
+  marginalPointsPerHour: number;
   estimatedEffectiveHoursNeeded: number;
+  hoursNeededLow: number;
+  hoursNeededHigh: number;
   weeklyHoursAllocated: number;
+  weeklyRawMinutes: number;
   priorityScore: number;
 }
 
@@ -130,6 +157,11 @@ export interface SimulationReport {
   totalRawHoursRemaining: number;
   totalEffectiveHoursRemaining: number;
   totalEffectiveHoursNeeded: number;
+  hoursNeededLow: number;
+  hoursNeededHigh: number;
+  hasCeilingCappedTarget: boolean;
+  ceilingCappedSubjects: string[];
+  tauCalibrations: TauCalibrationResult[];
   coverageRatio: number;
   feasibility: FeasibilityStatus;
   feasibilityLabel: string;
@@ -534,81 +566,228 @@ export function calculateBreakPolicy(dailyRawHours: number): BreakPolicy {
   };
 }
 
-function marginalHoursPerNet(
+/**
+ * Default exponential learning time constant per subject:
+ * τ = (k · C / 2) / paceMultiplier, where k is the assumed hours per net at r = 0.5
+ * (i.e. at n = C / 2, dh/dn = τ / (C − n) = k when paceMultiplier = 1).
+ */
+export function getDefaultTau(
   baseHoursPerNet: number,
-  net: number,
   maxQuestions: number,
-  paceMultiplier: number
+  paceMultiplier: number = 1.0
 ): number {
-  const ratio = clamp(net / maxQuestions, 0, 1);
-  // Smooth quadratic difficulty curve without arbitrary cliffs: 0.60x near 0%, 0.90x at 50%, 1.80x near 100%
-  const difficultyFactor = 0.6 + 1.2 * ratio * ratio;
-  return (baseHoursPerNet * difficultyFactor) / Math.max(0.5, paceMultiplier);
+  if (!Number.isFinite(baseHoursPerNet) || baseHoursPerNet <= 0) {
+    throw new RangeError('baseHoursPerNet pozitif olmalıdır.');
+  }
+  if (!Number.isFinite(maxQuestions) || maxQuestions <= 1) {
+    throw new RangeError('Soru sayısı (C) 1’den büyük olmalıdır.');
+  }
+  return (baseHoursPerNet * maxQuestions) / 2 / Math.max(0.5, paceMultiplier);
 }
 
 /**
- * Smooth asymptotic net-ceiling difficulty model:
- * moving from 0->20 nets costs noticeably less per net than moving from 30->40 nets.
+ * Exponential net-gain model (per subject only, never on TYT/AYT totals):
+ *   hours(n0 → n1) = τ · ln((C − n0) / (C − n1))
+ *
+ * The ceiling C is never reached in this model, so targets above C − 1 are capped
+ * at C − 1 for calculation. Targets above C throw RangeError.
+ * Returned unrounded so additivity holds: hours(n0 → n2) = hours(n0 → n1) + hours(n1 → n2).
  */
 export function estimateHoursForNetGap(
-  baseHoursPerNet: number,
+  tau: number,
   currentNet: number,
   targetNet: number,
-  maxQuestions: number,
-  paceMultiplier: number = 1.0
+  maxQuestions: number
 ): number {
-  const gap = Math.max(0, targetNet - currentNet);
-  if (gap <= 0) return 0;
-
-  let total = 0;
-  const steps = Math.max(1, Math.ceil(gap / 0.25));
-  const stepSize = gap / steps;
-  for (let i = 0; i < steps; i++) {
-    const midNet = currentNet + (i + 0.5) * stepSize;
-    total += stepSize * marginalHoursPerNet(baseHoursPerNet, midNet, maxQuestions, paceMultiplier);
+  if (!Number.isFinite(tau) || tau <= 0) {
+    throw new RangeError('τ değeri pozitif olmalıdır.');
   }
-  return round1(total);
+  if (!Number.isFinite(maxQuestions) || maxQuestions <= 1) {
+    throw new RangeError('Soru sayısı (C) 1’den büyük olmalıdır.');
+  }
+  if (!Number.isFinite(currentNet) || !Number.isFinite(targetNet)) {
+    throw new RangeError('Net değerleri geçerli sayılar olmalıdır.');
+  }
+  if (currentNet < 0 || targetNet < 0) {
+    throw new RangeError('Net değeri negatif olamaz.');
+  }
+  if (currentNet > maxQuestions || targetNet > maxQuestions) {
+    throw new RangeError(`Net değeri ders soru sayısını (${maxQuestions}) aşamaz.`);
+  }
+  if (targetNet <= currentNet) {
+    return 0;
+  }
+
+  const ceilingCap = maxQuestions - 1;
+  const effCurrent = Math.min(currentNet, ceilingCap);
+  const effTarget = Math.min(targetNet, ceilingCap);
+  if (effTarget <= effCurrent) {
+    return 0;
+  }
+
+  return tau * Math.log((maxQuestions - effCurrent) / (maxQuestions - effTarget));
 }
 
 /**
- * Exact forward integration: given a subject's effective hour budget, computes the
- * net reached along the exact same marginal difficulty curve (zero double-counting).
+ * Exact inverse of the exponential learning curve:
+ *   n1 = C − (C − n0) · exp(−hours / τ)
+ * Clamped to [currentNet, min(targetNet, C − 1)].
  */
 export function projectNetForAllocatedHours(
-  baseHoursPerNet: number,
+  tau: number,
   currentNet: number,
   targetNet: number,
   maxQuestions: number,
-  allocatedHours: number,
-  paceMultiplier: number = 1.0
+  allocatedHours: number
 ): number {
-  if (allocatedHours <= 0 || targetNet <= currentNet) {
-    return round2(clamp(currentNet, 0, maxQuestions));
+  if (!Number.isFinite(tau) || tau <= 0) {
+    throw new RangeError('τ değeri pozitif olmalıdır.');
+  }
+  if (!Number.isFinite(maxQuestions) || maxQuestions <= 1) {
+    throw new RangeError('Soru sayısı (C) 1’den büyük olmalıdır.');
+  }
+  if (targetNet > maxQuestions || currentNet > maxQuestions) {
+    throw new RangeError(`Net değeri ders soru sayısını (${maxQuestions}) aşamaz.`);
+  }
+  const safeCurrent = clamp(currentNet, 0, maxQuestions);
+  const ceilingCap = maxQuestions - 1;
+  const effectiveCap = Math.min(targetNet, ceilingCap);
+
+  if (allocatedHours <= 0 || effectiveCap <= safeCurrent) {
+    return safeCurrent;
   }
 
-  let remainingHours = allocatedHours;
-  let net = clamp(currentNet, 0, maxQuestions);
-  const cap = clamp(targetNet, net, maxQuestions);
-  const stepNet = 0.1;
-
-  while (net < cap && remainingHours > 0) {
-    const delta = Math.min(stepNet, cap - net);
-    const midNet = net + delta / 2;
-    const cost = delta * marginalHoursPerNet(baseHoursPerNet, midNet, maxQuestions, paceMultiplier);
-    if (remainingHours >= cost) {
-      remainingHours -= cost;
-      net += delta;
-    } else {
-      net += delta * (remainingHours / cost);
-      remainingHours = 0;
-    }
-  }
-  return round2(clamp(net, currentNet, cap));
+  const predicted = maxQuestions - (maxQuestions - safeCurrent) * Math.exp(-allocatedHours / tau);
+  return clamp(predicted, safeCurrent, effectiveCap);
 }
 
 /**
- * Computes subject net gaps, marginal ÖSYM points per net, smooth hours needed,
- * and exact projected nets given the available effective budget.
+ * Marginal ÖSYM placement points gained per additional effective hour at net n:
+ *   d(Score)/d(h) = marginalPointsPerNet · (C − n) / τ
+ */
+export function calculateMarginalScoreGain(
+  marginalPointsPerNet: number,
+  currentNet: number,
+  maxQuestions: number,
+  tau: number
+): number {
+  if (!Number.isFinite(tau) || tau <= 0) return 0;
+  const remaining = Math.max(0, maxQuestions - currentNet);
+  return (marginalPointsPerNet * remaining) / tau;
+}
+
+/**
+ * Optional personal τ estimation from 2 or more mock exam results for one subject.
+ * Linearizes ln((C − n0)/(C − ni)) = (1/τ) · cumulativeHours_i via OLS through the origin.
+ * Keeps default τ when mocks are missing, non-increasing, at ceiling, extreme, or noisy.
+ */
+export function calibrateTauFromMocks(
+  subjectKey: SubjectKey,
+  maxQuestions: number,
+  defaultTau: number,
+  mocks: MockExamEntry[] | undefined
+): TauCalibrationResult {
+  const fallback = (reason: string, pairCount = 0, rSquared: number | null = null): TauCalibrationResult => ({
+    subjectKey,
+    usedDefault: true,
+    tau: defaultTau,
+    defaultTau,
+    rSquared,
+    pairCount,
+    reason,
+  });
+
+  if (!mocks || mocks.length < 2) {
+    return fallback('Kişisel kalibrasyon için en az 2 deneme sonucu gerekir; varsayılan τ kullanılıyor.');
+  }
+
+  const valid = mocks.filter(
+    (m) => m && Number.isFinite(m.net) && Number.isFinite(m.hoursSincePrev)
+  );
+  if (valid.length < 2) {
+    return fallback('Geçerli en az 2 deneme satırı bulunamadı; varsayılan τ kullanılıyor.');
+  }
+
+  for (const m of valid) {
+    if (m.net < 0 || m.net >= maxQuestions) {
+      return fallback(
+        `Deneme neti 0 ile ${maxQuestions - 0.25} arasında olmalıdır (tavan nete ulaşıldığında τ hesaplanamaz); varsayılan τ korundu.`
+      );
+    }
+  }
+
+  const points: Array<{ x: number; y: number }> = [];
+  let cumulativeHours = 0;
+  const n0 = valid[0].net;
+
+  for (let i = 1; i < valid.length; i++) {
+    const prev = valid[i - 1];
+    const curr = valid[i];
+    if (curr.hoursSincePrev <= 0) {
+      return fallback('Denemeler arası çalışılan saat 0’dan büyük olmalıdır; varsayılan τ korundu.');
+    }
+    if (curr.net <= prev.net) {
+      return fallback(
+        'Deneme netlerinde artış yok veya düşüş var (gürültülü/artmayan seri); varsayılan τ korundu.'
+      );
+    }
+    cumulativeHours += curr.hoursSincePrev;
+    const y = Math.log((maxQuestions - n0) / (maxQuestions - curr.net));
+    points.push({ x: cumulativeHours, y });
+  }
+
+  const sumXY = points.reduce((s, p) => s + p.x * p.y, 0);
+  const sumXX = points.reduce((s, p) => s + p.x * p.x, 0);
+  if (sumXX <= 0 || sumXY <= 0) {
+    return fallback('Pozitif bir öğrenme eğimi elde edilemedi; varsayılan τ korundu.', points.length);
+  }
+
+  const beta = sumXY / sumXX;
+  const tauEst = 1 / beta;
+
+  let rSquared: number | null = null;
+  if (points.length >= 2) {
+    const yMean = points.reduce((s, p) => s + p.y, 0) / points.length;
+    const ssTot = points.reduce((s, p) => s + (p.y - yMean) ** 2, 0);
+    const ssRes = points.reduce((s, p) => s + (p.y - beta * p.x) ** 2, 0);
+    rSquared = ssTot > 0 ? round2(clamp(1 - ssRes / ssTot, 0, 1)) : 1;
+    if (rSquared < 0.7) {
+      return fallback(
+        `Deneme artış hızı tutarsız / gürültülü (R²=${rSquared.toFixed(2).replace('.', ',')}); varsayılan τ korundu.`,
+        points.length,
+        rSquared
+      );
+    }
+  }
+
+  if (tauEst < defaultTau * 0.25 || tauEst > defaultTau * 4.0) {
+    return fallback(
+      `Tahmini τ (${Math.round(tauEst)} sa) varsayılan aralığın (${Math.round(defaultTau * 0.25)}–${Math.round(
+        defaultTau * 4.0
+      )} sa) dışında; gürültülü veri olabileceği için varsayılan τ korundu.`,
+      points.length,
+      rSquared
+    );
+  }
+
+  return {
+    subjectKey,
+    usedDefault: false,
+    tau: round1(tauEst),
+    defaultTau: round1(defaultTau),
+    rSquared,
+    pairCount: points.length,
+    reason:
+      rSquared !== null
+        ? `${valid.length} deneme verisinden hesaplandı (R²=${rSquared.toFixed(2).replace('.', ',')}).`
+        : `${valid.length} deneme verisinden hesaplandı.`,
+  };
+}
+
+/**
+ * Computes subject net gaps, exponential hours needed (as a ±20% range),
+ * and allocates the effective hour budget greedily by highest marginal score gain:
+ *   marginalPointsPerNet · (C − n) / τ
  */
 export function calculateSubjectPriorities(
   track: TrackId,
@@ -616,7 +795,8 @@ export function calculateSubjectPriorities(
   targetNets: Record<SubjectKey, number>,
   weeklyEffectiveHours: number,
   totalEffectiveHoursBudget?: number,
-  paceMultiplier: number = 1.0
+  paceMultiplier: number = 1.0,
+  subjectMocks?: Partial<Record<SubjectKey, MockExamEntry[]>>
 ): SubjectPriority[] {
   const trackDef = TRACK_DEFINITIONS[track];
   const maxTrackWeight = trackDef.subjects.reduce(
@@ -625,27 +805,37 @@ export function calculateSubjectPriorities(
   );
   const scale = maxTrackWeight > 0 ? 400 / maxTrackWeight : 400;
 
-  const rawItems = trackDef.subjects.map((key) => {
+  const working = trackDef.subjects.map((key) => {
     const def = SUBJECT_DEFINITIONS[key];
     const currentNet = round2(clamp(currentNets[key] ?? 0, 0, def.maxQuestions));
     const targetNet = round2(clamp(targetNets[key] ?? 0, 0, def.maxQuestions));
+    const ceilingCap = def.maxQuestions - 1;
+    const cappedAtCeiling = targetNet > ceilingCap;
+    const effectiveTargetNet = Math.min(targetNet, ceilingCap);
     const netGap = round2(Math.max(0, targetNet - currentNet));
     const weightShare = def.weightShare[track];
-    const marginalPointsPerNet = round2((weightShare / def.maxQuestions) * scale);
+    const marginalPointsPerNet = (weightShare / def.maxQuestions) * scale;
 
-    const estimatedEffectiveHoursNeeded = estimateHoursForNetGap(
-      def.baseHoursPerNet,
+    const defaultTau = getDefaultTau(def.baseHoursPerNet, def.maxQuestions, paceMultiplier);
+    const mocks = subjectMocks?.[key];
+    const calibration =
+      mocks && mocks.length >= 2
+        ? calibrateTauFromMocks(key, def.maxQuestions, defaultTau, mocks)
+        : null;
+    const tau = calibration && !calibration.usedDefault ? calibration.tau : defaultTau;
+    const tauIsCalibrated = Boolean(calibration && !calibration.usedDefault);
+
+    const exactHoursNeeded = estimateHoursForNetGap(
+      tau,
       currentNet,
       targetNet,
-      def.maxQuestions,
-      paceMultiplier
+      def.maxQuestions
     );
 
-    const roiPointsPerHour =
-      estimatedEffectiveHoursNeeded > 0
-        ? (netGap * marginalPointsPerNet) / estimatedEffectiveHoursNeeded
+    const marginalPointsPerHour =
+      effectiveTargetNet > currentNet
+        ? calculateMarginalScoreGain(marginalPointsPerNet, currentNet, def.maxQuestions, tau)
         : 0;
-    const priorityScore = round2(netGap > 0 ? roiPointsPerHour * 100 + netGap * 0.4 : 0);
 
     return {
       key,
@@ -655,59 +845,159 @@ export function calculateSubjectPriorities(
       cognitiveLoad: def.cognitiveLoad,
       currentNet,
       targetNet,
-      projectedNet: targetNet,
+      effectiveTargetNet,
+      cappedAtCeiling,
       maxQuestions: def.maxQuestions,
       netGap,
       weightShare,
+      tau,
+      tauIsCalibrated,
       marginalPointsPerNet,
-      estimatedEffectiveHoursNeeded,
-      weeklyHoursAllocated: 0,
-      priorityScore,
+      marginalPointsPerHour,
+      exactHoursNeeded,
+      allocatedHours: 0,
+      simNet: currentNet,
     };
   });
 
-  const totalHoursNeeded = rawItems.reduce((s, item) => s + item.estimatedEffectiveHoursNeeded, 0);
+  const totalHoursNeeded = working.reduce((s, item) => s + item.exactHoursNeeded, 0);
+  const budget =
+    totalEffectiveHoursBudget !== undefined
+      ? Math.max(0, totalEffectiveHoursBudget)
+      : totalHoursNeeded;
 
-  return rawItems
-    .map((item) => {
-      let share = 0;
-      if (totalHoursNeeded > 0) {
-        share = item.estimatedEffectiveHoursNeeded / totalHoursNeeded;
-      } else {
-        share = maxTrackWeight > 0 ? item.weightShare / maxTrackWeight : 1 / rawItems.length;
+  // Greedy marginal allocation: give each next hour slice to the eligible subject
+  // with the highest marginal score gain = pointsPerNet * (C - n) / τ
+  let remainingBudget = budget;
+  const maxStep = 0.5;
+  while (remainingBudget > 1e-6) {
+    let bestIdx = -1;
+    let bestGain = -1;
+
+    for (let i = 0; i < working.length; i++) {
+      const item = working[i];
+      if (item.simNet >= item.effectiveTargetNet - 1e-6) continue;
+      const gain = calculateMarginalScoreGain(
+        item.marginalPointsPerNet,
+        item.simNet,
+        item.maxQuestions,
+        item.tau
+      );
+      if (gain > bestGain) {
+        bestGain = gain;
+        bestIdx = i;
       }
+    }
 
-      const allocatedTotal =
-        totalEffectiveHoursBudget !== undefined
-          ? totalEffectiveHoursBudget * share
-          : item.estimatedEffectiveHoursNeeded;
+    if (bestIdx === -1) break;
 
-      const projectedNet =
-        item.netGap > 0
-          ? projectNetForAllocatedHours(
-              SUBJECT_DEFINITIONS[item.key].baseHoursPerNet,
-              item.currentNet,
-              item.targetNet,
-              item.maxQuestions,
-              allocatedTotal,
-              paceMultiplier
-            )
-          : item.currentNet;
+    const chosen = working[bestIdx];
+    const hoursToCap = estimateHoursForNetGap(
+      chosen.tau,
+      chosen.simNet,
+      chosen.effectiveTargetNet,
+      chosen.maxQuestions
+    );
+    const slice = Math.min(maxStep, remainingBudget, hoursToCap);
+    if (slice <= 1e-9) {
+      chosen.simNet = chosen.effectiveTargetNet;
+      continue;
+    }
+
+    chosen.allocatedHours += slice;
+    chosen.simNet = projectNetForAllocatedHours(
+      chosen.tau,
+      chosen.simNet,
+      chosen.effectiveTargetNet,
+      chosen.maxQuestions,
+      slice
+    );
+    remainingBudget -= slice;
+  }
+
+  const totalAllocated = working.reduce((s, item) => s + item.allocatedHours, 0);
+
+  return working
+    .map((item) => {
+      const share =
+        totalAllocated > 0
+          ? item.allocatedHours / totalAllocated
+          : maxTrackWeight > 0
+          ? item.weightShare / maxTrackWeight
+          : 1 / working.length;
 
       return {
-        ...item,
-        projectedNet,
+        key: item.key,
+        label: item.label,
+        shortLabel: item.shortLabel,
+        exam: item.exam,
+        cognitiveLoad: item.cognitiveLoad,
+        currentNet: item.currentNet,
+        targetNet: item.targetNet,
+        effectiveTargetNet: round2(item.effectiveTargetNet),
+        cappedAtCeiling: item.cappedAtCeiling,
+        projectedNet: round2(item.simNet),
+        maxQuestions: item.maxQuestions,
+        netGap: item.netGap,
+        weightShare: item.weightShare,
+        tau: round1(item.tau),
+        tauIsCalibrated: item.tauIsCalibrated,
+        marginalPointsPerNet: round2(item.marginalPointsPerNet),
+        marginalPointsPerHour: round2(item.marginalPointsPerHour),
+        estimatedEffectiveHoursNeeded: round1(item.exactHoursNeeded),
+        hoursNeededLow: round1(item.exactHoursNeeded * 0.8),
+        hoursNeededHigh: round1(item.exactHoursNeeded * 1.2),
         weeklyHoursAllocated: round1(weeklyEffectiveHours * share),
+        weeklyRawMinutes: 0,
+        priorityScore: round2(item.marginalPointsPerHour * 100),
       };
     })
     .sort(
       (a, b) =>
-        b.priorityScore - a.priorityScore || b.marginalPointsPerNet - a.marginalPointsPerNet
+        b.marginalPointsPerHour - a.marginalPointsPerHour ||
+        b.marginalPointsPerNet - a.marginalPointsPerNet
     );
 }
 
 /**
- * Generates a balanced 7-day weekly study schedule using distributed and interleaved practice principles.
+ * Apportions exact integer raw minutes per subject summing strictly to totalRawMinutes
+ * using largest-remainder rounding so table totals and calendar totals match to the minute.
+ */
+function apportionRawMinutes(
+  priorities: SubjectPriority[],
+  totalRawMinutes: number
+): number[] {
+  if (priorities.length === 0 || totalRawMinutes <= 0) {
+    return priorities.map(() => 0);
+  }
+  const weights = priorities.map((p) => Math.max(0, p.weeklyHoursAllocated));
+  const weightSum = weights.reduce((s, w) => s + w, 0);
+  const safeWeights =
+    weightSum > 0
+      ? weights
+      : priorities.map((p) => Math.max(0, p.weightShare));
+  const safeSum = safeWeights.reduce((s, w) => s + w, 0) || priorities.length;
+
+  const exact = safeWeights.map((w) => (w / safeSum) * totalRawMinutes);
+  const floored = exact.map((v) => Math.floor(v));
+  let remainder = totalRawMinutes - floored.reduce((s, v) => s + v, 0);
+
+  const byFraction = exact
+    .map((v, idx) => ({ idx, frac: v - floored[idx] }))
+    .sort((a, b) => b.frac - a.frac);
+
+  for (let i = 0; i < byFraction.length && remainder > 0; i++) {
+    floored[byFraction[i].idx] += 1;
+    remainder -= 1;
+  }
+
+  return floored;
+}
+
+/**
+ * Generates an exact 7-day weekly study schedule whose per-subject minute sums
+ * match priorities[i].weeklyRawMinutes to the exact minute (zero starvation,
+ * variable proportional block heights, every active day sums to dailyMinutes).
  */
 export function generateWeeklySchedule(
   priorities: SubjectPriority[],
@@ -719,6 +1009,7 @@ export function generateWeeklySchedule(
   const activeDays = Math.round(clamp(studyDaysPerWeek, 3, 7));
   const methodMeta = STUDY_METHODS[studyMethod];
   const dailyMinutes = Math.round(clamp(dailyRawHours, 1, 14) * 60);
+  const totalWeeklyRawMinutes = dailyMinutes * activeDays;
 
   const restIndices = new Set<number>();
   const restOrder = [6, 2, 4, 1];
@@ -726,22 +1017,254 @@ export function generateWeeklySchedule(
     restIndices.add(restOrder[i]);
   }
 
-  const totalPriorityHours = priorities.reduce((s, p) => s + p.weeklyHoursAllocated, 0);
-  const minutePool = priorities.map((p) => {
-    const proportion =
-      totalPriorityHours > 0 ? p.weeklyHoursAllocated / totalPriorityHours : 1 / priorities.length;
-    return {
-      priority: p,
-      remainingMinutes: Math.max(30, Math.round(proportion * dailyMinutes * activeDays)),
-    };
+  const activeDayIndices: number[] = [];
+  for (let d = 0; d < 7; d++) {
+    if (!restIndices.has(d)) activeDayIndices.push(d);
+  }
+
+  // Ensure exact raw minutes are populated even when generateWeeklySchedule is called directly
+  const rawSums = priorities.reduce((s, p) => s + (p.weeklyRawMinutes || 0), 0);
+  const targetMinutesBySubject =
+    rawSums === totalWeeklyRawMinutes
+      ? priorities.map((p) => p.weeklyRawMinutes)
+      : apportionRawMinutes(priorities, totalWeeklyRawMinutes);
+
+  const dayCapacities = activeDayIndices.map(() => dailyMinutes);
+  const dayBuckets: Array<Map<SubjectKey, { priority: SubjectPriority; minutes: number }>> =
+    activeDayIndices.map(() => new Map());
+
+  interface Chunk {
+    priority: SubjectPriority;
+    minutes: number;
+  }
+
+  // Split each subject into spaced session chunks summing strictly to targetMinutesBySubject[i]
+  const chunks: Chunk[] = [];
+  const minBlock = Math.min(25, Math.max(15, Math.floor(dailyMinutes / 4)));
+  const idealChunk = Math.max(75, Math.min(130, Math.round(dailyMinutes * 0.45)));
+
+  priorities.forEach((priority, idx) => {
+    const total = targetMinutesBySubject[idx];
+    if (total <= 0) return;
+
+    const minChunkCount = total > dailyMinutes ? Math.ceil(total / dailyMinutes) : 1;
+    const maxNonCrumbChunks = Math.max(1, Math.floor(total / Math.max(minBlock * 1.6, 40)));
+    const spacedCount = Math.round(total / idealChunk);
+    const desiredChunks = total >= idealChunk * 1.45 ? spacedCount : 1;
+    const numChunks = Math.min(
+      activeDays,
+      Math.max(minChunkCount, Math.min(desiredChunks, maxNonCrumbChunks))
+    );
+
+    const base = Math.floor(total / numChunks);
+    let rem = total - base * numChunks;
+    for (let c = 0; c < numChunks; c++) {
+      const m = base + (rem > 0 ? 1 : 0);
+      if (rem > 0) rem -= 1;
+      if (m > 0) chunks.push({ priority, minutes: m });
+    }
   });
 
-  const schedule: WeeklyDayPlan[] = [];
-  let cursor = 0;
+  // Largest chunks first for clean packing without leaving awkward leftovers
+  chunks.sort((a, b) => b.minutes - a.minutes || b.priority.priorityScore - a.priority.priorityScore);
 
+  for (const chunk of chunks) {
+    let left = chunk.minutes;
+
+    while (left > 0) {
+      // 1. Prefer a day that can take the full remaining chunk AND does not already have this subject
+      let chosenSlot = -1;
+      let bestCap = -1;
+      for (let s = 0; s < activeDayIndices.length; s++) {
+        if (dayCapacities[s] >= left && !dayBuckets[s].has(chunk.priority.key)) {
+          if (dayCapacities[s] > bestCap) {
+            bestCap = dayCapacities[s];
+            chosenSlot = s;
+          }
+        }
+      }
+
+      // 2. Fallback: any day that can fit the full chunk
+      if (chosenSlot === -1) {
+        for (let s = 0; s < activeDayIndices.length; s++) {
+          if (dayCapacities[s] >= left && dayCapacities[s] > bestCap) {
+            bestCap = dayCapacities[s];
+            chosenSlot = s;
+          }
+        }
+      }
+
+      // 3. Fallback: day with the most remaining capacity (preferring one without this subject)
+      if (chosenSlot === -1) {
+        for (let s = 0; s < activeDayIndices.length; s++) {
+          if (dayCapacities[s] > 0 && !dayBuckets[s].has(chunk.priority.key)) {
+            if (dayCapacities[s] > bestCap) {
+              bestCap = dayCapacities[s];
+              chosenSlot = s;
+            }
+          }
+        }
+      }
+      if (chosenSlot === -1) {
+        for (let s = 0; s < activeDayIndices.length; s++) {
+          if (dayCapacities[s] > bestCap) {
+            bestCap = dayCapacities[s];
+            chosenSlot = s;
+          }
+        }
+      }
+
+      if (chosenSlot === -1 || dayCapacities[chosenSlot] <= 0) break;
+
+      const cap = dayCapacities[chosenSlot];
+      let take = Math.min(left, cap);
+      // Avoid leaving a tiny sliver when splitting a chunk that can keep both pieces >= minBlock
+      if (left > cap && left - cap < minBlock && left >= minBlock * 2) {
+        const balancedTake = left - minBlock;
+        if (balancedTake >= minBlock && balancedTake <= cap) {
+          take = balancedTake;
+        }
+      }
+
+      const bucket = dayBuckets[chosenSlot];
+      const existing = bucket.get(chunk.priority.key);
+      if (existing) {
+        existing.minutes += take;
+      } else {
+        bucket.set(chunk.priority.key, { priority: chunk.priority, minutes: take });
+      }
+      dayCapacities[chosenSlot] -= take;
+      left -= take;
+    }
+  }
+
+  // Zero-sum post-packing pass to absorb tiny block slivers (< minBlock) while keeping
+  // every day === dailyMinutes and every subject === targetMinutesBySubject exactly.
+  const totalBySubject = new Map<SubjectKey, number>();
+  priorities.forEach((p, idx) => totalBySubject.set(p.key, targetMinutesBySubject[idx]));
+
+  const addMinutes = (slot: number, priority: SubjectPriority, delta: number) => {
+    const bucket = dayBuckets[slot];
+    const existing = bucket.get(priority.key);
+    const nextMinutes = (existing?.minutes ?? 0) + delta;
+    if (nextMinutes <= 0) {
+      bucket.delete(priority.key);
+    } else if (existing) {
+      existing.minutes = nextMinutes;
+    } else {
+      bucket.set(priority.key, { priority, minutes: nextMinutes });
+    }
+  };
+
+  for (let iter = 0; iter < 120; iter++) {
+    let tiny: { slot: number; key: SubjectKey; priority: SubjectPriority; minutes: number } | null = null;
+    for (let s = 0; s < dayBuckets.length; s++) {
+      for (const [key, entry] of dayBuckets[s].entries()) {
+        if (entry.minutes > 0 && entry.minutes < minBlock && (totalBySubject.get(key) ?? 0) >= minBlock) {
+          if (!tiny || entry.minutes < tiny.minutes) {
+            tiny = { slot: s, key, priority: entry.priority, minutes: entry.minutes };
+          }
+        }
+      }
+    }
+    if (!tiny) break;
+
+    const { slot: s, key: xKey, priority: xPriority, minutes: m } = tiny;
+    const needed = minBlock - m;
+    let fixed = false;
+
+    // Move 1: absorb all m minutes of X into day t that already has X,
+    // trading m minutes of a shared subject Y (t -> s) so no new crumb is created.
+    for (let t = 0; t < dayBuckets.length && !fixed; t++) {
+      if (t === s || !dayBuckets[t].has(xKey)) continue;
+      for (const [yKey, yEntry] of dayBuckets[t].entries()) {
+        if (yKey === xKey || !dayBuckets[s].has(yKey)) continue;
+        if (yEntry.minutes === m || yEntry.minutes >= m + minBlock) {
+          addMinutes(s, xPriority, -m);
+          addMinutes(t, xPriority, m);
+          addMinutes(t, yEntry.priority, -m);
+          addMinutes(s, yEntry.priority, m);
+          fixed = true;
+          break;
+        }
+      }
+    }
+
+    // Move 2: pull `needed` minutes of X from day t -> s, push `needed` of shared subject Z from s -> t.
+    for (let t = 0; t < dayBuckets.length && !fixed; t++) {
+      if (t === s) continue;
+      const xOnT = dayBuckets[t].get(xKey);
+      if (!xOnT || xOnT.minutes < needed + minBlock) continue;
+      for (const [zKey, zEntry] of dayBuckets[s].entries()) {
+        if (zKey === xKey || !dayBuckets[t].has(zKey)) continue;
+        if (zEntry.minutes >= needed + minBlock) {
+          addMinutes(s, xPriority, needed);
+          addMinutes(t, xPriority, -needed);
+          addMinutes(s, zEntry.priority, -needed);
+          addMinutes(t, zEntry.priority, needed);
+          fixed = true;
+          break;
+        }
+      }
+    }
+
+    // Move 3: 3-day zero-sum cycle (s -> t via X, t -> u via Y, u -> s via Z)
+    for (let t = 0; t < dayBuckets.length && !fixed; t++) {
+      if (t === s || !dayBuckets[t].has(xKey)) continue;
+      for (let u = 0; u < dayBuckets.length && !fixed; u++) {
+        if (u === s || u === t) continue;
+        for (const [yKey, yOnT] of dayBuckets[t].entries()) {
+          if (yKey === xKey || !dayBuckets[u].has(yKey)) continue;
+          if (yOnT.minutes !== m && yOnT.minutes < m + minBlock) continue;
+          for (const [zKey, zOnU] of dayBuckets[u].entries()) {
+            if (zKey === xKey || zKey === yKey || !dayBuckets[s].has(zKey)) continue;
+            if (zOnU.minutes === m || zOnU.minutes >= m + minBlock) {
+              addMinutes(s, xPriority, -m);
+              addMinutes(t, xPriority, m);
+              addMinutes(t, yOnT.priority, -m);
+              addMinutes(u, yOnT.priority, m);
+              addMinutes(u, zOnU.priority, -m);
+              addMinutes(s, zOnU.priority, m);
+              fixed = true;
+              break;
+            }
+          }
+          if (fixed) break;
+        }
+      }
+    }
+
+    // Move 4: swap an entire >= minBlock chunk of X (x_t) from day t -> s against x_t of a
+    // large donor block Z on s (z_s >= x_t + minBlock) so every resulting piece stays >= minBlock.
+    for (let t = 0; t < dayBuckets.length && !fixed; t++) {
+      if (t === s) continue;
+      const xOnT = dayBuckets[t].get(xKey);
+      if (!xOnT || xOnT.minutes < minBlock) continue;
+      const swapAmt = xOnT.minutes;
+      for (const [zKey, zEntry] of dayBuckets[s].entries()) {
+        if (zKey === xKey) continue;
+        if (zEntry.minutes >= swapAmt + minBlock) {
+          addMinutes(s, xPriority, swapAmt);
+          addMinutes(t, xPriority, -swapAmt);
+          addMinutes(s, zEntry.priority, -swapAmt);
+          addMinutes(t, zEntry.priority, swapAmt);
+          fixed = true;
+          break;
+        }
+      }
+    }
+
+    if (!fixed) break;
+  }
+
+  const slotByDayIndex = new Map<number, number>();
+  activeDayIndices.forEach((dIdx, slot) => slotByDayIndex.set(dIdx, slot));
+
+  const schedule: WeeklyDayPlan[] = [];
   for (let dayIndex = 0; dayIndex < 7; dayIndex++) {
     const dayName = TURKISH_WEEKDAYS[dayIndex];
-    if (restIndices.has(dayIndex)) {
+    const slot = slotByDayIndex.get(dayIndex);
+    if (slot === undefined) {
       schedule.push({
         dayIndex,
         dayName,
@@ -752,26 +1275,8 @@ export function generateWeeklySchedule(
       continue;
     }
 
-    const targetBlocks = dailyMinutes >= 360 ? 3 : dailyMinutes >= 150 ? 2 : 1;
-    const baseBlockMinutes = Math.floor(dailyMinutes / targetBlocks);
-    let remainder = dailyMinutes - baseBlockMinutes * targetBlocks;
-
-    const blocks: WeeklyBlock[] = [];
-    const usedToday = new Set<SubjectKey>();
-
-    for (let b = 0; b < targetBlocks; b++) {
-      const sortedCandidates = [...minutePool]
-        .filter((item) => !usedToday.has(item.priority.key))
-        .sort((a, bItem) => bItem.remainingMinutes - a.remainingMinutes);
-
-      const chosen = sortedCandidates[0] ?? minutePool[cursor % minutePool.length];
-      cursor++;
-
-      usedToday.add(chosen.priority.key);
-      const minutes = baseBlockMinutes + (remainder > 0 ? 1 : 0);
-      if (remainder > 0) remainder--;
-      chosen.remainingMinutes -= minutes;
-
+    const entries = [...dayBuckets[slot].values()].sort((a, b) => b.minutes - a.minutes);
+    const blocks: WeeklyBlock[] = entries.map(({ priority, minutes }) => {
       const learningMinutes = Math.round(minutes * methodMeta.split.learning);
       const activeTestMinutes = Math.round(minutes * methodMeta.split.activeTest);
       const interleavedMinutes = Math.round(minutes * methodMeta.split.interleaved);
@@ -779,12 +1284,11 @@ export function generateWeeklySchedule(
         0,
         minutes - learningMinutes - activeTestMinutes - interleavedMinutes
       );
-
-      const isHighLoad = chosen.priority.cognitiveLoad === 'high';
-      blocks.push({
-        subjectKey: chosen.priority.key,
-        label: chosen.priority.shortLabel,
-        cognitiveLoad: chosen.priority.cognitiveLoad,
+      const isHighLoad = priority.cognitiveLoad === 'high';
+      return {
+        subjectKey: priority.key,
+        label: priority.shortLabel,
+        cognitiveLoad: priority.cognitiveLoad,
         minutes,
         breakdown: {
           learningMinutes,
@@ -793,10 +1297,10 @@ export function generateWeeklySchedule(
           spacedReviewMinutes,
         },
         breakHint: isHighLoad
-          ? `${breakPolicy.blockMinutes} dk odak + ${breakPolicy.microBreakMinutes} dk mola`
-          : `${breakPolicy.blockMinutes} dk odak + ${Math.max(5, breakPolicy.microBreakMinutes - 2)} dk mola`,
-      });
-    }
+          ? `${breakPolicy.blockMinutes} dk odak, ${breakPolicy.microBreakMinutes} dk mola`
+          : `${breakPolicy.blockMinutes} dk odak, ${Math.max(5, breakPolicy.microBreakMinutes - 2)} dk mola`,
+      };
+    });
 
     schedule.push({
       dayIndex,
@@ -859,18 +1363,38 @@ export function buildSimulationReport(input: SimulationInput): SimulationReport 
   const netEffectiveDailyHours = round2(afterFrictionHours / totalActiveDaysRemaining);
   const weeklyEffectiveHours = round1(netEffectiveDailyHours * studyDaysPerWeek);
 
+  const tauCalibrations = TRACK_DEFINITIONS[input.track].subjects.map((key) => {
+    const def = SUBJECT_DEFINITIONS[key];
+    const defaultTau = getDefaultTau(def.baseHoursPerNet, def.maxQuestions, baselinePaceMultiplier);
+    return calibrateTauFromMocks(key, def.maxQuestions, defaultTau, input.subjectMocks?.[key]);
+  });
+
   const priorities = calculateSubjectPriorities(
     input.track,
     input.currentNets,
     input.targetNets,
     weeklyEffectiveHours,
     afterFrictionHours,
-    baselinePaceMultiplier
+    baselinePaceMultiplier,
+    input.subjectMocks
   );
+
+  // Sync exact integer raw weekly minutes on each priority so subject table === calendar
+  const totalWeeklyRawMinutes = studyDaysPerWeek * Math.round(dailyRawHours * 60);
+  const exactRawMinutes = apportionRawMinutes(priorities, totalWeeklyRawMinutes);
+  priorities.forEach((p, idx) => {
+    p.weeklyRawMinutes = exactRawMinutes[idx];
+  });
 
   const totalEffectiveHoursNeeded = round1(
     priorities.reduce((s, p) => s + p.estimatedEffectiveHoursNeeded, 0)
   );
+  const hoursNeededLow = round1(totalEffectiveHoursNeeded * 0.8);
+  const hoursNeededHigh = round1(totalEffectiveHoursNeeded * 1.2);
+  const ceilingCappedSubjects = priorities
+    .filter((p) => p.cappedAtCeiling)
+    .map((p) => p.shortLabel);
+  const hasCeilingCappedTarget = ceilingCappedSubjects.length > 0;
 
   const coverageRatio =
     totalEffectiveHoursNeeded > 0
@@ -888,14 +1412,15 @@ export function buildSimulationReport(input: SimulationInput): SimulationReport 
     input.isBrokenOBP
   );
 
-  // Neutral ±20% learning-pace sensitivity range
+  // Neutral ±20% learning-pace sensitivity range (assumption around τ)
   const slowerPriorities = calculateSubjectPriorities(
     input.track,
     input.currentNets,
     input.targetNets,
     weeklyEffectiveHours,
     afterFrictionHours,
-    baselinePaceMultiplier * 0.8
+    baselinePaceMultiplier * 0.8,
+    input.subjectMocks
   );
   const fasterPriorities = calculateSubjectPriorities(
     input.track,
@@ -903,7 +1428,8 @@ export function buildSimulationReport(input: SimulationInput): SimulationReport 
     input.targetNets,
     weeklyEffectiveHours,
     afterFrictionHours,
-    baselinePaceMultiplier * 1.2
+    baselinePaceMultiplier * 1.2,
+    input.subjectMocks
   );
   const slowerNets: Record<SubjectKey, number> = { ...input.currentNets };
   const fasterNets: Record<SubjectKey, number> = { ...input.currentNets };
@@ -932,41 +1458,49 @@ export function buildSimulationReport(input: SimulationInput): SimulationReport 
       : 0;
 
   const warnings: string[] = [];
-  if (coverageRatio < 0.85) {
-    const gapHours = Math.round(totalEffectiveHoursNeeded - afterFrictionHours);
+  if (hasCeilingCappedTarget) {
     warnings.push(
-      `Mevcut parametrelerle yaklaşık ${gapHours} etkin saatlik süre açığı var. Hedef netler, kalan gün veya günlük süre/yöntem yeniden dengelenebilir.`
+      `Tam puan (${ceilingCappedSubjects.join(', ')}) bu üstel modelde güvenilir biçimde tahmin edilemez; hesaplama her ders için C−1 net üzerinden sınırlandırıldı.`
+    );
+  }
+  if (coverageRatio < 0.85) {
+    const gapLow = Math.max(0, Math.round(hoursNeededLow - afterFrictionHours));
+    const gapHigh = Math.max(0, Math.round(hoursNeededHigh - afterFrictionHours));
+    warnings.push(
+      `Mevcut parametrelerle yaklaşık ${gapLow}–${gapHigh} etkin saatlik süre açığı var (merkezi: ${Math.round(
+        totalEffectiveHoursNeeded - afterFrictionHours
+      )} sa). Hedef netler, kalan gün veya günlük süre/yöntem yeniden dengelenebilir.`
     );
   } else if (coverageRatio < 1.15) {
     warnings.push(
-      'Hedef ile mevcut kapasite birbirine çok yakın (%85–%115 bandı). Sapma payındaki küçük değişimler sonucu doğrudan etkiler.'
+      'Hedef ile mevcut kapasite birbirine çok yakın (%85–%115 bandı). Varsayımsal τ veya sapma payındaki küçük değişimler sonucu doğrudan etkiler.'
     );
   }
   if (studyDaysPerWeek === 7) {
     warnings.push(
-      'Haftada 7 gün çalışma seçildi: Tam dinlenme günü olmadığı için birikimli yorgunluk kaynaklı %6 verim düzeltmesi uygulandı.'
+      'Haftada 7 gün çalışma seçildi: Tam dinlenme günü olmadığı için birikimli yorgunluk kaynaklı %6 verim düzeltmesi uygulandı [Varsayım].'
     );
   }
   if (sleepHours < 7.0) {
     warnings.push(
       `Uyku süresi ${sleepHours.toFixed(1).replace('.', ',')} saat: 7 saat altında bellek pekiştirme katsayısı %${Math.round(
         sleepFactor * 100
-      )} olarak hesaplandı (Rasch & Born, 2013).`
+      )} olarak hesaplandı [Varsayım; Rasch & Born, 2013 niteliksel dayanak].`
     );
   }
   if (dailyRawHours > 8.0) {
     warnings.push(
-      `Günlük ${dailyRawHours.toFixed(1).replace('.', ',')} ham saatte 8 saat sonrası marjinal verim %22 düzeyine iner; süreyi artırmak yerine yöntem verimini yükseltmek daha yüksek getiri sağlar.`
+      `Günlük ${dailyRawHours.toFixed(1).replace('.', ',')} ham saatte 8 saat sonrası marjinal verim %22 düzeyine iner [Varsayım]; süreyi artırmak yerine yöntem verimini yükseltmek daha yüksek getiri sağlar.`
     );
   }
   if (input.studyMethod === 'passive') {
     warnings.push(
-      'Pasif okuma/özet yönteminde uzun vadeli kalıcılık aktif geri çağırmanın yaklaşık %65’i düzeyindedir (Dunlosky et al., 2013).'
+      'Pasif okuma/özet yönteminde uzun vadeli kalıcılık çarpanı ×0,65 olarak alındı [Varsayım; Dunlosky et al., 2013 niteliksel sıralama].'
     );
   }
   if (input.isBrokenOBP) {
     warnings.push(
-      'Kırık OBP aktif: Diploma puanı katsayısı 0,12 yerine 0,06 olarak uygulandı.'
+      'Kırık OBP aktif: Diploma puanı katsayısı 0,12 yerine 0,06 olarak uygulandı (ÖSYM kuralı).'
     );
   }
 
@@ -1039,6 +1573,11 @@ export function buildSimulationReport(input: SimulationInput): SimulationReport 
     totalRawHoursRemaining: rawHoursRemaining,
     totalEffectiveHoursRemaining: afterFrictionHours,
     totalEffectiveHoursNeeded,
+    hoursNeededLow,
+    hoursNeededHigh,
+    hasCeilingCappedTarget,
+    ceilingCappedSubjects,
+    tauCalibrations,
     coverageRatio,
     feasibility,
     feasibilityLabel,
@@ -1129,11 +1668,14 @@ export function exportReportToJSON(
         sensitivityRange: report.sensitivity,
         targetPlacementScore: report.targetScore.placementScore,
         scoreShortfall: report.scoreShortfall,
+        hoursNeededRange: [report.hoursNeededLow, report.hoursNeededHigh],
+        hasCeilingCappedTarget: report.hasCeilingCappedTarget,
         coveragePercent: Math.round(report.coverageRatio * 100),
         optimalReviewIntervalDays: report.spacing.optimalIntervalDays,
         feasibility: report.feasibilityLabel,
       },
       deductions: report.deductions,
+      tauCalibrations: report.tauCalibrations,
       weeklyPlan: report.weeklyPlan,
     },
     null,

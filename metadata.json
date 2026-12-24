@@ -1,6 +1,6 @@
 {
   "name": "YKS Program Hesaplayıcısı",
-  "description": "everycalculators.com SAT aracının güvenilirlik analizi ve bilişsel psikoloji araştırmalarıyla iyileştirilmiş, YKS için sade ve kanıta dayalı çalışma programı ve puan optimizasyon hesaplayıcısı.",
+  "description": "ÖSYM puan kuralları ve güncel sıralama verileriyle YKS için sade çalışma programı ve puan hesaplayıcısı.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }

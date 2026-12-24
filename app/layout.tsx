@@ -1,29 +1,29 @@
 import type { Metadata } from 'next';
-import { Plus_Jakarta_Sans, IBM_Plex_Mono } from 'next/font/google';
+import { Bricolage_Grotesque, Schibsted_Grotesk } from 'next/font/google';
 import './globals.css';
 
-const plusJakarta = Plus_Jakarta_Sans({
+const bricolage = Bricolage_Grotesque({
   subsets: ['latin', 'latin-ext'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-plus-jakarta',
+  weight: ['500', '600', '700'],
+  variable: '--font-bricolage',
   display: 'swap',
 });
 
-const ibmPlexMono = IBM_Plex_Mono({
+const schibsted = Schibsted_Grotesk({
   subsets: ['latin', 'latin-ext'],
-  weight: ['400', '500', '600'],
-  variable: '--font-ibm-plex-mono',
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-schibsted',
   display: 'swap',
 });
 
 export const metadata: Metadata = {
-  title: 'YKS Program Hesaplayıcısı — Kanıta Dayalı Çalışma ve Puan Modeli',
+  title: 'YKS Program Hesaplayıcısı',
   description:
-    'everycalculators.com SAT aracının güvenilirlik analizi ve bilişsel psikoloji araştırmalarıyla iyileştirilmiş, YKS (TYT-AYT-YDT) için sade ve şeffaf çalışma programı hesaplayıcısı.',
+    'Puanını veya TYT/AYT netini gir; tahmini puan aralığını, hedefe kalan mesafeyi ve dengeli haftalık çalışma programını hemen gör.',
   openGraph: {
-    title: 'YKS Program Hesaplayıcısı — Kanıta Dayalı Çalışma ve Puan Modeli',
+    title: 'YKS Program Hesaplayıcısı',
     description:
-      'ÖSYM ağırlıkları, aralıklı tekrar (Cepeda 2008), test etkisi (Roediger & Karpicke 2006) ve azalan verim (Plant & Ericsson 2005) modelleriyle YKS çalışma planı.',
+      'ÖSYM kuralları ve güncel sıralama verileriyle YKS için sade çalışma programı ve puan hesaplayıcısı.',
     type: 'website',
     locale: 'tr_TR',
   },
@@ -31,7 +31,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'YKS Program Hesaplayıcısı',
     description:
-      'YKS için akademik kanıtlara dayalı, sade ve şeffaf çalışma programı ve puan optimizasyon aracı.',
+      'YKS için sade, hızlı ve şeffaf haftalık çalışma programı ve puan hesaplayıcısı.',
   },
 };
 
@@ -39,10 +39,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="tr"
-      className={`${plusJakarta.variable} ${ibmPlexMono.variable}`}
+      className={`${bricolage.variable} ${schibsted.variable}`}
       suppressHydrationWarning
     >
-      <body className="font-sans antialiased bg-[#fafafa] text-[#111827] selection:bg-[#1e3a5f]/15 selection:text-[#111827]">
+      <body className="font-sans antialiased bg-[#1e1e2e] text-[#cdd6f4] selection:bg-[#f9e2af]/25 selection:text-[#cdd6f4]">
         {children}
       </body>
     </html>

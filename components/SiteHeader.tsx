@@ -2,7 +2,14 @@
 
 import { Printer } from 'lucide-react';
 
-export function SiteHeader() {
+export type ActiveView = 'calculator' | 'evidence';
+
+interface SiteHeaderProps {
+  activeView: ActiveView;
+  onChangeView: (view: ActiveView) => void;
+}
+
+export function SiteHeader({ activeView, onChangeView }: SiteHeaderProps) {
   const handlePrint = () => {
     if (typeof window !== 'undefined') {
       window.print();
@@ -10,45 +17,53 @@ export function SiteHeader() {
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[#e4e7ec] bg-[#fafafa]/95 backdrop-blur-sm no-print">
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
-        <a
-          href="#hesaplayici"
-          className="text-base font-semibold tracking-tight text-[#111827] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1e3a5f]"
+    <header className="sticky top-0 z-30 border-b border-[#313244] bg-[#181825] no-print">
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:gap-8 sm:px-6 lg:px-8">
+        <button
+          type="button"
+          onClick={() => onChangeView('calculator')}
+          className="font-display text-base font-semibold tracking-tight text-[#cdd6f4] whitespace-nowrap shrink-0 min-h-[44px] flex items-center cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f9e2af]"
         >
           YKS Program
-        </a>
+        </button>
 
         <nav
           aria-label="Ana gezinme"
-          className="hidden sm:flex items-center gap-6 text-sm font-medium text-[#4b5563]"
+          className="flex items-center gap-5 sm:gap-7 text-sm font-medium"
         >
-          <a
-            href="#hesaplayici"
-            className="hover:text-[#111827] transition-colors whitespace-nowrap shrink-0 underline-offset-4 hover:underline"
+          <button
+            type="button"
+            onClick={() => onChangeView('calculator')}
+            aria-current={activeView === 'calculator' ? 'page' : undefined}
+            className={`min-h-[44px] px-1 inline-flex items-center border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f9e2af] ${
+              activeView === 'calculator'
+                ? 'border-[#f9e2af] text-[#cdd6f4]'
+                : 'border-transparent text-[#a6adc8] hover:text-[#cdd6f4]'
+            }`}
           >
             Hesaplayıcı
-          </a>
-          <a
-            href="#haftalik-plan"
-            className="hover:text-[#111827] transition-colors whitespace-nowrap shrink-0 underline-offset-4 hover:underline"
-          >
-            Haftalık Plan
-          </a>
-          <a
-            href="#akademik-temel"
-            className="hover:text-[#111827] transition-colors whitespace-nowrap shrink-0 underline-offset-4 hover:underline"
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeView('evidence')}
+            aria-current={activeView === 'evidence' ? 'page' : undefined}
+            className={`min-h-[44px] px-1 inline-flex items-center border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f9e2af] ${
+              activeView === 'evidence'
+                ? 'border-[#f9e2af] text-[#cdd6f4]'
+                : 'border-transparent text-[#a6adc8] hover:text-[#cdd6f4]'
+            }`}
           >
             Kanıtlar
-          </a>
+          </button>
         </nav>
 
         <button
           type="button"
           onClick={handlePrint}
-          className="inline-flex items-center gap-2 rounded-md bg-[#1e3a5f] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#162c49] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e3a5f] cursor-pointer"
+          className="hidden sm:inline-flex min-h-[44px] items-center gap-2 px-3 text-sm font-medium text-[#cdd6f4] hover:text-[#f9e2af] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f9e2af]"
+          aria-label="Programı yazdır"
         >
-          <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+          <Printer className="h-4 w-4" aria-hidden="true" />
           Yazdır
         </button>
       </div>

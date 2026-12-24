@@ -1,37 +1,149 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--font-plus-jakarta), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-ibm-plex-mono), ui-monospace, SFMono-Regular, monospace;
+  --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-schibsted), ui-sans-serif, system-ui, sans-serif;
+
+  --color-canvas: #1e1e2e;
+  --color-mantle: #181825;
+  --color-surface0: #313244;
+  --color-surface1: #45475a;
+  --color-ink: #cdd6f4;
+  --color-subtext: #a6adc8;
+  --color-accent: #f9e2af;
+  --color-track-ok: #a6e3a1;
+  --color-track-short: #f38ba8;
 }
 
 :root {
-  --canvas: #fafafa;
-  --surface: #ffffff;
-  --surface-muted: #f4f5f7;
-  --border: #e4e7ec;
-  --ink: #111827;
-  --ink-muted: #4b5563;
-  --ink-subtle: #6b7280;
-  --accent: #1e3a5f;
-  --accent-hover: #162c49;
+  color-scheme: dark;
+  --base: #1e1e2e;
+  --mantle: #181825;
+  --surface0: #313244;
+  --surface1: #45475a;
+  --text: #cdd6f4;
+  --subtext0: #a6adc8;
+  --yellow: #f9e2af;
+  --green: #a6e3a1;
+  --red: #f38ba8;
 }
 
 html {
   scroll-behavior: smooth;
-  background-color: var(--canvas);
-  color: var(--ink);
+  background-color: var(--base);
+  color: var(--text);
+  overflow-x: clip;
 }
 
 body {
-  background-color: var(--canvas);
-  color: var(--ink);
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  background-color: var(--base);
+  color: var(--text);
+  font-feature-settings: "tnum" 0;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
 }
 
-input[type="range"] {
-  accent-color: #1e3a5f;
+.font-display {
+  font-family: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Native accessible range track — custom elastic thumb sits over this */
+input[type="range"].yks-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  width: 100%;
+  height: 44px;
+  cursor: pointer;
+}
+
+input[type="range"].yks-range:focus {
+  outline: none;
+}
+
+input[type="range"].yks-range:focus-visible {
+  outline: 2px solid #f9e2af;
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+input[type="range"].yks-range::-webkit-slider-runnable-track {
+  height: 2px;
+  background: #45475a;
+  border-radius: 1px;
+}
+
+input[type="range"].yks-range::-moz-range-track {
+  height: 2px;
+  background: #45475a;
+  border-radius: 1px;
+}
+
+input[type="range"].yks-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  border: none;
+  margin-top: -11px;
+}
+
+input[type="range"].yks-range::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  border: none;
+}
+
+/* Hide scrollbars nicely on mobile swipeable week strip without blocking touch swipe */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Eraser sweep animation for Reset */
+@keyframes eraser-sweep {
+  0% {
+    transform: translate3d(-110%, 0, 0) skewX(-12deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(115%, 0, 0) skewX(-12deg);
+    opacity: 0;
+  }
+}
+
+.eraser-sweep-active {
+  animation: eraser-sweep 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Optical bubble pencil scribble stroke draw */
+@keyframes pencil-scribble {
+  from {
+    stroke-dashoffset: 180;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.pencil-scribble-path {
+  stroke-dasharray: 180;
+  stroke-dashoffset: 0;
+  animation: pencil-scribble 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -48,15 +160,36 @@ input[type="range"] {
 }
 
 @media print {
+  :root {
+    color-scheme: light;
+  }
+  html,
   body {
     background: #ffffff !important;
-    color: #000000 !important;
+    color: #111827 !important;
   }
-  header,
+  .print-surface {
+    background: #ffffff !important;
+    color: #111827 !important;
+    border-color: #d1d5db !important;
+  }
+  .print-muted {
+    color: #4b5563 !important;
+  }
+  .print-block {
+    background: #f3f4f6 !important;
+    color: #111827 !important;
+    border: 1px solid #9ca3af !important;
+  }
   .no-print {
     display: none !important;
   }
   .print-break-inside-avoid {
     break-inside: avoid;
+  }
+  .print-week-grid {
+    display: grid !important;
+    grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+    overflow: visible !important;
   }
 }

@@ -2,7 +2,12 @@
 
 import { useState } from 'react';
 import { Calculator } from 'lucide-react';
-import { SUBJECT_DEFINITIONS, TRACK_DEFINITIONS, type SubjectKey, type TrackId } from '@/lib/yks-data';
+import {
+  SUBJECT_DEFINITIONS,
+  TRACK_DEFINITIONS,
+  type SubjectKey,
+  type TrackId,
+} from '@/lib/yks-data';
 import { calculateNet } from '@/lib/yks-engine';
 import { NumericInput } from './NumericInput';
 
@@ -46,15 +51,15 @@ export function SubjectNetEditor({
   };
 
   return (
-    <div className="overflow-x-auto border-t border-[#e4e7ec]">
-      <table className="w-full min-w-[400px] border-collapse text-sm">
+    <div className="overflow-x-auto pt-2">
+      <table className="w-full min-w-[310px] border-collapse text-sm">
         <thead>
-          <tr className="border-b border-[#e4e7ec] text-left text-xs font-medium text-[#6b7280]">
+          <tr className="border-b border-[#313244] text-left text-xs font-medium text-[#a6adc8]">
             <th className="py-2 pr-2 font-medium">Ders</th>
-            <th className="py-2 px-1.5 text-right font-medium">Soru</th>
+            <th className="hidden sm:table-cell py-2 px-1.5 text-right font-medium">Soru</th>
             <th className="py-2 px-1.5 text-right font-medium">Mevcut</th>
             <th className="py-2 px-1.5 text-right font-medium">Hedef</th>
-            <th className="py-2 pl-1.5 text-right font-medium">Fark</th>
+            <th className="py-2 pl-2 text-right font-medium">Fark</th>
           </tr>
         </thead>
         <tbody>
@@ -67,24 +72,26 @@ export function SubjectNetEditor({
             const dy = dyValues[key] ?? { d: Math.round(cur), y: 0 };
 
             return (
-              <tr key={key} className="border-b border-[#e4e7ec] last:border-b-0 align-top">
+              <tr key={key} className="border-b border-[#313244] last:border-b-0 align-top">
                 <td className="py-2 pr-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-[#111827]">{def.shortLabel}</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-medium text-[#cdd6f4] whitespace-nowrap">
+                      {def.shortLabel}
+                    </span>
                     <button
                       type="button"
                       onClick={() => toggleCalc(key, def.maxQuestions, cur)}
                       aria-expanded={isExpanded}
                       aria-label={`${def.label} için doğru ve yanlış ile net hesapla`}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded text-[#6b7280] hover:bg-[#f4f5f7] hover:text-[#1e3a5f] transition-colors shrink-0 cursor-pointer no-print"
+                      className="inline-flex h-11 w-11 -my-2 items-center justify-center text-[#a6adc8] hover:text-[#f9e2af] transition-colors shrink-0 cursor-pointer no-print focus-visible:outline-2 focus-visible:outline-[#f9e2af]"
                       title="Doğru / Yanlış ile hesapla"
                     >
                       <Calculator className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   </div>
                   {isExpanded && (
-                    <div className="mt-2 flex flex-wrap items-center gap-2.5 py-1.5 text-xs text-[#4b5563] border-t border-dashed border-[#e4e7ec] no-print">
-                      <label className="inline-flex items-center gap-1">
+                    <div className="mt-2 flex flex-wrap items-center gap-3 pb-1 text-xs text-[#a6adc8] no-print">
+                      <label className="inline-flex items-center gap-1.5">
                         <span>D</span>
                         <NumericInput
                           value={dy.d}
@@ -93,10 +100,10 @@ export function SubjectNetEditor({
                           allowDecimals={false}
                           ariaLabel={`${def.label} doğru sayısı`}
                           onCommit={(val) => applyDY(key, def.maxQuestions, val, dy.y)}
-                          className="w-12 rounded border border-[#d1d5db] bg-white px-1.5 py-1 text-right font-mono tabular-nums text-[#111827] focus:border-[#1e3a5f] focus:outline-none"
+                          className="w-14 min-h-[40px] border-b border-[#45475a] bg-[#181825] px-2 text-right tabular-nums text-[#cdd6f4] focus:border-[#f9e2af] focus:outline-none"
                         />
                       </label>
-                      <label className="inline-flex items-center gap-1">
+                      <label className="inline-flex items-center gap-1.5">
                         <span>Y</span>
                         <NumericInput
                           value={dy.y}
@@ -105,16 +112,16 @@ export function SubjectNetEditor({
                           allowDecimals={false}
                           ariaLabel={`${def.label} yanlış sayısı`}
                           onCommit={(val) => applyDY(key, def.maxQuestions, dy.d, val)}
-                          className="w-12 rounded border border-[#d1d5db] bg-white px-1.5 py-1 text-right font-mono tabular-nums text-[#111827] focus:border-[#1e3a5f] focus:outline-none"
+                          className="w-14 min-h-[40px] border-b border-[#45475a] bg-[#181825] px-2 text-right tabular-nums text-[#cdd6f4] focus:border-[#f9e2af] focus:outline-none"
                         />
                       </label>
-                      <span className="font-mono tabular-nums text-[#1e3a5f]">
-                        = {calculateNet(dy.d, dy.y, def.maxQuestions).toFixed(2)}
+                      <span className="tabular-nums text-[#f9e2af]">
+                        = {calculateNet(dy.d, dy.y, def.maxQuestions).toFixed(2).replace('.', ',')}
                       </span>
                     </div>
                   )}
                 </td>
-                <td className="py-2.5 px-1.5 text-right font-mono text-xs text-[#6b7280] tabular-nums">
+                <td className="hidden sm:table-cell py-3 px-1.5 text-right text-xs text-[#a6adc8] tabular-nums">
                   {def.maxQuestions}
                 </td>
                 <td className="py-1.5 px-1.5 text-right">
@@ -127,7 +134,7 @@ export function SubjectNetEditor({
                     allowDecimals
                     ariaLabel={`${def.label} mevcut net`}
                     onCommit={(val) => onChangeCurrent(key, val)}
-                    className="w-16 rounded border border-[#d1d5db] bg-white px-2 py-1 text-right font-mono text-sm tabular-nums text-[#111827] focus:border-[#1e3a5f] focus:outline-none focus:ring-1 focus:ring-[#1e3a5f]"
+                    className="w-16 min-h-[44px] border-b border-[#45475a] bg-[#181825] px-2 text-right text-sm tabular-nums text-[#cdd6f4] focus:border-[#f9e2af] focus:outline-none"
                   />
                 </td>
                 <td className="py-1.5 px-1.5 text-right">
@@ -140,11 +147,11 @@ export function SubjectNetEditor({
                     allowDecimals
                     ariaLabel={`${def.label} hedef net`}
                     onCommit={(val) => onChangeTarget(key, val)}
-                    className="w-16 rounded border border-[#d1d5db] bg-white px-2 py-1 text-right font-mono text-sm tabular-nums text-[#111827] focus:border-[#1e3a5f] focus:outline-none focus:ring-1 focus:ring-[#1e3a5f]"
+                    className="w-16 min-h-[44px] border-b border-[#45475a] bg-[#181825] px-2 text-right text-sm tabular-nums text-[#cdd6f4] focus:border-[#f9e2af] focus:outline-none"
                   />
                 </td>
-                <td className="py-2.5 pl-1.5 text-right font-mono text-xs tabular-nums text-[#374151]">
-                  {gap > 0 ? `+${gap}` : '0'}
+                <td className="py-3 pl-2 text-right text-xs tabular-nums text-[#a6adc8]">
+                  {gap > 0 ? `+${String(gap).replace('.', ',')}` : '0'}
                 </td>
               </tr>
             );

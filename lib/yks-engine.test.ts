@@ -3,14 +3,18 @@ import assert from 'node:assert/strict';
 import {
   buildSimulationReport,
   calculateEffectiveDailyHours,
+  calculateMarginalScoreGain,
   calculateNet,
   calculateOBP,
   calculateOptimalSpacing,
   calculateSleepFactor,
   calculateStrategyMultiplier,
+  calculateSubjectPriorities,
   calculateYKSScore,
+  calibrateTauFromMocks,
   estimateHoursForNetGap,
   exportScheduleToCSV,
+  getDefaultTau,
   getPlacementScoreBounds,
   getSessionNetTotals,
   projectNetForAllocatedHours,
@@ -93,14 +97,152 @@ test('calculateStrategyMultiplier uses neutral peer-reviewed ratios capped at 1.
   assert.equal(calculateStrategyMultiplier('passive'), 0.65);
 });
 
-test('estimateHoursForNetGap and projectNetForAllocatedHours round-trip accurately', () => {
-  const needed = estimateHoursForNetGap(11, 14, 30, 40, 1.0);
-  const reached = projectNetForAllocatedHours(11, 14, 30, 40, needed, 1.0);
-  assert.ok(Math.abs(reached - 30) <= 0.15, `expected ~30, got ${reached}`);
+test('exponential net-gain model matches required C=120 ratios, additivity, zero, and bounds', () => {
+  const tau = getDefaultTau(10, 120, 1.0);
+  assert.equal(tau, 600);
 
-  const lowJump = estimateHoursForNetGap(10, 5, 15, 40);
-  const highJump = estimateHoursForNetGap(10, 29, 39, 40);
-  assert.ok(highJump > lowJump * 1.8 && highJump < lowJump * 3.0);
+  const h60to80 = estimateHoursForNetGap(tau, 60, 80, 120);
+  const h90to110 = estimateHoursForNetGap(tau, 90, 110, 120);
+  const h100to119 = estimateHoursForNetGap(tau, 100, 119, 120);
+
+  const ratio90to110 = h90to110 / h60to80;
+  const ratio100to119 = h100to119 / h60to80;
+
+  assert.ok(
+    Math.abs(ratio90to110 - 2.7095) < 0.05,
+    `expected 90→110 / 60→80 ≈ 2.7, got ${ratio90to110.toFixed(4)}`
+  );
+  assert.ok(
+    Math.abs(ratio100to119 - 7.3884) < 0.05,
+    `expected 100→119 / 60→80 ≈ 7.4, got ${ratio100to119.toFixed(4)}`
+  );
+
+  // Additivity: hours(n0→n2) === hours(n0→n1) + hours(n1→n2)
+  const h10to25 = estimateHoursForNetGap(tau, 10, 25, 120);
+  const h25to75 = estimateHoursForNetGap(tau, 25, 75, 120);
+  const h10to75 = estimateHoursForNetGap(tau, 10, 75, 120);
+  assert.ok(Math.abs(h10to75 - (h10to25 + h25to75)) < 1e-9);
+
+  // Zero when n0 === n1 or n1 < n0
+  assert.equal(estimateHoursForNetGap(tau, 25, 25, 120), 0);
+  assert.equal(estimateHoursForNetGap(tau, 30, 20, 120), 0);
+
+  // Ceiling cap: target = C equals target = C - 1
+  const hToCap = estimateHoursForNetGap(tau, 100, 119, 120);
+  const hToFull = estimateHoursForNetGap(tau, 100, 120, 120);
+  assert.equal(hToFull, hToCap);
+
+  // Reject targets or currents above C or negative
+  assert.throws(() => estimateHoursForNetGap(tau, 60, 121, 120), RangeError);
+  assert.throws(() => estimateHoursForNetGap(tau, 125, 120, 120), RangeError);
+  assert.throws(() => estimateHoursForNetGap(tau, -1, 20, 120), RangeError);
+});
+
+test('projectNetForAllocatedHours is the exact inverse of estimateHoursForNetGap', () => {
+  const tau = getDefaultTau(11, 40, 1.0);
+  assert.equal(tau, 220);
+
+  const needed = estimateHoursForNetGap(tau, 14, 30, 40);
+  const reached = projectNetForAllocatedHours(tau, 14, 30, 40, needed);
+  assert.ok(Math.abs(reached - 30) < 1e-9, `expected 30, got ${reached}`);
+
+  // Ceiling cap enforced on inverse too
+  const reachedAtCeiling = projectNetForAllocatedHours(tau, 20, 40, 40, 10_000);
+  assert.equal(reachedAtCeiling, 39);
+
+  // Reject target above C
+  assert.throws(() => projectNetForAllocatedHours(tau, 10, 41, 40, 50), RangeError);
+});
+
+test('greedy allocation prioritizes subject with highest marginal score gain per hour', () => {
+  const current = { ...DEFAULT_CURRENT_NETS, ayt_mat: 10, ayt_fen: 10, tyt_sos: 10 };
+  const target = { ...DEFAULT_CURRENT_NETS, ayt_mat: 35, ayt_fen: 35, tyt_sos: 18 };
+  const tinyBudget = 5;
+
+  const priorities = calculateSubjectPriorities('SAY', current, target, 10, tinyBudget, 1.0);
+  const gains = priorities
+    .filter((p) => p.effectiveTargetNet > p.currentNet)
+    .map((p) => ({
+      key: p.key,
+      gain: calculateMarginalScoreGain(p.marginalPointsPerNet, p.currentNet, p.maxQuestions, p.tau),
+      projectedGain: p.projectedNet - p.currentNet,
+    }))
+    .sort((a, b) => b.gain - a.gain);
+
+  // The single highest marginal gain subject must receive the allocation before lower-gain ones
+  assert.ok(gains[0].projectedGain > 0);
+  const lowestGain = gains[gains.length - 1];
+  assert.equal(lowestGain.projectedGain, 0);
+});
+
+test('calibrateTauFromMocks estimates personal τ from clean increasing series and rejects noisy/non-increasing data', () => {
+  const defaultTau = getDefaultTau(10, 40, 1.0); // 200
+  const trueTau = 120;
+  const n0 = 10;
+  const h1 = 30;
+  const h2 = 30;
+  const n1 = 40 - (40 - n0) * Math.exp(-h1 / trueTau);
+  const n2 = 40 - (40 - n0) * Math.exp(-(h1 + h2) / trueTau);
+
+  const clean = calibrateTauFromMocks('ayt_mat', 40, defaultTau, [
+    { id: '1', net: n0, hoursSincePrev: 0 },
+    { id: '2', net: n1, hoursSincePrev: h1 },
+    { id: '3', net: n2, hoursSincePrev: h2 },
+  ]);
+  assert.equal(clean.usedDefault, false);
+  assert.ok(Math.abs(clean.tau - trueTau) <= 0.5, `expected ~${trueTau}, got ${clean.tau}`);
+  assert.ok(clean.rSquared !== null && clean.rSquared >= 0.99);
+
+  // Decreasing/flat series keeps default with Turkish reason
+  const flat = calibrateTauFromMocks('ayt_mat', 40, defaultTau, [
+    { id: '1', net: 20, hoursSincePrev: 0 },
+    { id: '2', net: 19, hoursSincePrev: 25 },
+  ]);
+  assert.equal(flat.usedDefault, true);
+  assert.equal(flat.tau, defaultTau);
+  assert.ok(flat.reason.includes('artış yok') || flat.reason.includes('düşüş'));
+
+  // At ceiling keeps default
+  const atCeiling = calibrateTauFromMocks('ayt_mat', 40, defaultTau, [
+    { id: '1', net: 20, hoursSincePrev: 0 },
+    { id: '2', net: 40, hoursSincePrev: 50 },
+  ]);
+  assert.equal(atCeiling.usedDefault, true);
+  assert.equal(atCeiling.tau, defaultTau);
+  assert.ok(atCeiling.reason.includes('tavan'));
+
+  // Too noisy (R² < 0.70) keeps default
+  const noisy = calibrateTauFromMocks('ayt_mat', 40, defaultTau, [
+    { id: '1', net: 5, hoursSincePrev: 0 },
+    { id: '2', net: 25, hoursSincePrev: 10 },
+    { id: '3', net: 25.5, hoursSincePrev: 80 },
+  ]);
+  assert.equal(noisy.usedDefault, true);
+  assert.equal(noisy.tau, defaultTau);
+});
+
+test('ceiling-capped target sets cappedAtCeiling and emits warning in report', () => {
+  const report = buildSimulationReport({
+    track: 'SAY',
+    daysUntilExam: 180,
+    studyDaysPerWeek: 6,
+    dailyRawHours: 5,
+    sleepHours: 7.5,
+    frictionRate: 0.15,
+    baselinePace: 'standard',
+    diplomaGrade: 85,
+    isBrokenOBP: false,
+    studyMethod: 'active_spaced',
+    currentNets: DEFAULT_CURRENT_NETS,
+    targetNets: { ...DEFAULT_TARGET_NETS, ayt_mat: 40 },
+  });
+
+  assert.equal(report.hasCeilingCappedTarget, true);
+  assert.ok(report.ceilingCappedSubjects.length >= 1);
+  const aytMat = report.priorities.find((p) => p.key === 'ayt_mat');
+  assert.ok(aytMat);
+  assert.equal(aytMat.cappedAtCeiling, true);
+  assert.equal(aytMat.effectiveTargetNet, 39);
 });
 
 test('calculateOptimalSpacing follows Cepeda 2008 temporal ridgeline scaling', () => {
@@ -113,7 +255,7 @@ test('calculateOptimalSpacing follows Cepeda 2008 temporal ridgeline scaling', (
   assert.ok(longPlan.optimalIntervalDays > shortPlan.optimalIntervalDays);
 });
 
-test('default SAY 180-day 5h/day scenario lands objectively balanced without extreme bias', () => {
+test('default SAY 180-day 5h/day scenario reflects honest exponential effort and range', () => {
   const report = buildSimulationReport({
     track: 'SAY',
     daysUntilExam: 180,
@@ -129,14 +271,17 @@ test('default SAY 180-day 5h/day scenario lands objectively balanced without ext
     targetNets: DEFAULT_TARGET_NETS,
   });
 
-  assert.ok(report.coverageRatio >= 0.85 && report.coverageRatio <= 1.15);
-  assert.equal(report.feasibility, 'tight');
+  // Under the steeper exponential curve, default SAY requires more than 576 effective hours
+  assert.ok(report.totalEffectiveHoursNeeded > 680);
+  assert.ok(report.hoursNeededLow < report.totalEffectiveHoursNeeded);
+  assert.ok(report.hoursNeededHigh > report.totalEffectiveHoursNeeded);
+  assert.equal(report.feasibility, 'insufficient');
   assert.ok(report.sensitivity.slowerScore <= report.sensitivity.centralScore);
   assert.ok(report.sensitivity.centralScore <= report.sensitivity.fasterScore);
 });
 
-test('0% slippage and strong prior foundation clear target with sufficient buffer', () => {
-  const report = buildSimulationReport({
+test('0% slippage and strong prior foundation clear central target and reach sufficient with 210 days', () => {
+  const report180 = buildSimulationReport({
     track: 'SAY',
     daysUntilExam: 180,
     studyDaysPerWeek: 6,
@@ -151,12 +296,44 @@ test('0% slippage and strong prior foundation clear target with sufficient buffe
     targetNets: DEFAULT_TARGET_NETS,
   });
 
-  assert.equal(report.feasibility, 'sufficient');
-  assert.ok(report.coverageRatio >= 1.15);
-  assert.equal(report.frictionRate, 0);
+  assert.equal(report180.feasibility, 'tight');
+  assert.ok(report180.coverageRatio > 1.0 && report180.coverageRatio < 1.15);
+  assert.equal(report180.frictionRate, 0);
+
+  const report210 = buildSimulationReport({
+    track: 'SAY',
+    daysUntilExam: 210,
+    studyDaysPerWeek: 6,
+    dailyRawHours: 5,
+    sleepHours: 7.5,
+    frictionRate: 0,
+    baselinePace: 'review',
+    diplomaGrade: 85,
+    isBrokenOBP: false,
+    studyMethod: 'active_spaced',
+    currentNets: DEFAULT_CURRENT_NETS,
+    targetNets: DEFAULT_TARGET_NETS,
+  });
+
+  assert.equal(report210.feasibility, 'sufficient');
+  assert.ok(report210.coverageRatio >= 1.15);
 });
 
-test('short timeline or passive method produces measurable insufficient status', () => {
+test('passive method produces larger shortfall than active spaced recall', () => {
+  const activeReport = buildSimulationReport({
+    track: 'SAY',
+    daysUntilExam: 180,
+    studyDaysPerWeek: 6,
+    dailyRawHours: 5,
+    sleepHours: 7.5,
+    frictionRate: 0.15,
+    baselinePace: 'standard',
+    diplomaGrade: 85,
+    isBrokenOBP: false,
+    studyMethod: 'active_spaced',
+    currentNets: DEFAULT_CURRENT_NETS,
+    targetNets: DEFAULT_TARGET_NETS,
+  });
   const passiveReport = buildSimulationReport({
     track: 'SAY',
     daysUntilExam: 180,
@@ -173,7 +350,7 @@ test('short timeline or passive method produces measurable insufficient status',
   });
 
   assert.equal(passiveReport.feasibility, 'insufficient');
-  assert.ok(passiveReport.scoreShortfall > 20);
+  assert.ok(passiveReport.scoreShortfall > activeReport.scoreShortfall + 10);
 });
 
 test('extreme 7 days/week at 8h/day triggers overload with modest 0.94 rest adjustment', () => {
@@ -247,11 +424,9 @@ test('scaleNetsToPlacementScore round-trips across all tracks and preserves prof
     );
   }
 
-  // Relative strength preservation: stronger Turkish than Math stays stronger
   const scaled = scaleNetsToPlacementScore('SAY', 400, 85, false, DEFAULT_CURRENT_NETS);
   assert.ok(scaled.tyt_tr / 40 > scaled.tyt_mat / 40);
 
-  // Boundary values & empty reference fallback
   const emptyNets = {
     tyt_tr: 0,
     tyt_mat: 0,
@@ -285,22 +460,89 @@ test('getSessionNetTotals and scaleSessionNets scale TYT (/120) and AYT/YDT (/80
   assert.equal(initialSay.branchMax, 80);
   assert.equal(initialSay.branchLabel, 'AYT');
 
-  // Scale only TYT -> AYT must stay untouched and sum must be exact (no ±0.01 drift)
   const afterTyt = scaleSessionNets('SAY', 'tyt', 72.5, DEFAULT_CURRENT_NETS);
   const totalsAfterTyt = getSessionNetTotals('SAY', afterTyt);
   assert.equal(totalsAfterTyt.tytNet, 72.5);
   assert.equal(totalsAfterTyt.branchNet, 29);
 
-  // Scale only AYT -> TYT must stay untouched
   const afterAyt = scaleSessionNets('SAY', 'branch', 56, DEFAULT_CURRENT_NETS);
   const totalsAfterAyt = getSessionNetTotals('SAY', afterAyt);
   assert.equal(totalsAfterAyt.tytNet, 60);
   assert.equal(totalsAfterAyt.branchNet, 56);
 
-  // DIL uses YDT label out of 80
   const dilUpdated = scaleSessionNets('DIL', 'branch', 65, DEFAULT_CURRENT_NETS);
   const dilTotals = getSessionNetTotals('DIL', dilUpdated);
   assert.equal(dilTotals.branchLabel, 'YDT');
   assert.equal(dilTotals.branchNet, 65);
   assert.equal(dilTotals.branchMax, 80);
+});
+
+test('weekly calendar totals match subject table weeklyRawMinutes to the exact minute (zero starvation)', () => {
+  const configs: Array<[number, number]> = [
+    [5, 5],
+    [6, 5],
+    [6, 4],
+    [5, 4],
+    [6, 3],
+    [6, 6],
+    [7, 4],
+    [3, 6],
+  ];
+
+  for (const track of ['SAY', 'EA', 'SOZ', 'DIL'] as const) {
+    for (const [studyDaysPerWeek, dailyRawHours] of configs) {
+      const report = buildSimulationReport({
+        track,
+        daysUntilExam: 180,
+        studyDaysPerWeek,
+        dailyRawHours,
+        sleepHours: 7.5,
+        frictionRate: 0.15,
+        baselinePace: 'standard',
+        diplomaGrade: 85,
+        isBrokenOBP: false,
+        studyMethod: 'active_spaced',
+        currentNets: DEFAULT_CURRENT_NETS,
+        targetNets: DEFAULT_TARGET_NETS,
+      });
+
+      const calMinutes = new Map<string, number>();
+      let activeDays = 0;
+      for (const day of report.weeklyPlan) {
+        if (day.isRestDay) {
+          assert.equal(day.totalMinutes, 0);
+          continue;
+        }
+        activeDays += 1;
+        assert.equal(day.totalMinutes, Math.round(dailyRawHours * 60));
+        for (const blk of day.blocks) {
+          calMinutes.set(blk.subjectKey, (calMinutes.get(blk.subjectKey) ?? 0) + blk.minutes);
+          const p = report.priorities.find((item) => item.key === blk.subjectKey);
+          const minBlock = Math.min(25, Math.max(15, Math.floor((dailyRawHours * 60) / 4)));
+          if (p && p.weeklyRawMinutes >= minBlock) {
+            assert.ok(
+              blk.minutes >= minBlock,
+              `${track} ${studyDaysPerWeek}g/${dailyRawHours}s ${day.dayName} ${blk.label}: sliver ${blk.minutes} dk (< ${minBlock})`
+            );
+          }
+        }
+      }
+
+      assert.equal(activeDays, studyDaysPerWeek);
+      for (const p of report.priorities) {
+        const scheduled = calMinutes.get(p.key) ?? 0;
+        assert.equal(
+          scheduled,
+          p.weeklyRawMinutes,
+          `${track} ${studyDaysPerWeek}g/${dailyRawHours}s ${p.shortLabel}: calendar=${scheduled}, table=${p.weeklyRawMinutes}`
+        );
+        if (p.weeklyHoursAllocated > 0) {
+          assert.ok(
+            scheduled > 0,
+            `${track} ${studyDaysPerWeek}g/${dailyRawHours}s starved ${p.shortLabel}`
+          );
+        }
+      }
+    }
+  }
 });

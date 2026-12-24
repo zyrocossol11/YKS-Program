@@ -296,52 +296,54 @@ export const SITE_CRITIQUE_ROWS: CritiqueRow[] = [
   {
     area: 'Alan adı ve güvenilirlik',
     originalIssue:
-      'everycalculators.com reklam ve SEO odaklı çok amaçlı bir hesaplayıcı dizinidir (Scam Detector güven puanı ~30.7/100; gizli WHOIS ve Cloudflare HTTP 403 engeli). Açık kaynak kodlu veya hakemli akademik bir referans değildir; kesin bir dolandırıcılık/zararlı yazılım kanıtı bulunmamakla birlikte yüksek riskli sınav kararları için resmi College Board / ÖSYM kaynaklarının yerini tutamaz.',
+      'everycalculators.com reklam ve SEO odaklı çok amaçlı bir hesaplayıcı dizinidir (Scam Detector güven puanı ~30.7/100; gizli WHOIS ve Cloudflare HTTP 403 engeli). Açık kaynak kodlu veya hakemli akademik bir referans değildir; yüksek riskli sınav kararları için resmi ÖSYM/YÖK kaynaklarının yerini tutamaz.',
     yksFix:
-      'Tüm hesaplama formülleri açık kaynak, istemci tarafında çalışan, üçüncü taraf veri toplamayan ve her katsayısı arayüzde denetlenebilir şeffaf bir yapıya taşındı.',
+      'Tüm hesaplama formülleri açık kaynak, istemci tarafında çalışan, üçüncü taraf veri toplamayan ve her varsayımı açıkça etiketlenmiş şeffaf bir yapıya taşındı.',
     citation: 'Scam Detector & Bağımsız SEO/Araç Dizin İncelemesi',
   },
   {
     area: 'Sınav kuralları uyumsuzluğu',
     originalIssue:
-      'Dijital SAT’ta dahili Desmos ve onaylı grafik hesap makineleri (TI-84 vb.) kullanılabilir. YKS’ye bu yaklaşım doğrudan aktarılamaz.',
+      'Dijital SAT’ta dahili Desmos ve onaylı grafik hesap makineleri kullanılabilir. YKS’ye bu yaklaşım doğrudan aktarılamaz.',
     yksFix:
-      'ÖSYM YKS’de tüm hesap makinelerini kesin olarak yasakladığı için odak, sınav içi kısa yol scriptlerinden kanıta dayalı çalışma programı ve net-puan optimizasyonuna kaydırıldı.',
+      'ÖSYM YKS’de tüm hesap makinelerini yasakladığı için odak, sınav içi kısa yollar yerine kanıta dayalı çalışma programı ve marjinal getiriye göre süre dağılımına kaydırıldı.',
     citation: 'ÖSYM YKS Başvuru ve Uygulama Kılavuzu',
+  },
+  {
+    area: 'Tavan yakınında net artış maliyeti',
+    originalIssue:
+      'Doğrusal veya yumuşak karesel (0,60 + 1,20·r²) çarpanlar, üstel olarak artan son net maliyetini hafife alır ve tam puana yakın hedefleri yapay biçimde kolay gösterir.',
+    yksFix:
+      'Ders bazında üstel öğrenme eğrisi uygulandı: süre(n₀→n₁) = τ · ln((C−n₀)/(C−n₁)). Tavan (C net) modelde erişilemez olduğu için C−1’de sınırlandırılır; haftalık süreler her adımda en yüksek marjinal puan getirisi olan derse verilir.',
+    citation: 'Messick & Jungeblut (1981); Heathcote, Brown & Mewhort (2000) + [Varsayım: k, τ]',
   },
   {
     area: 'Doğrusal çalışma saati varsayımı',
     originalIssue:
       'Ham çalışma saatini doğrusal puan artışına çevirmek, yorgunluk ve bilişsel azalan verim etkisini yok sayarak aşırı iyimser hedefler üretir.',
     yksFix:
-      'Günde 4 saatlik derin odak eşiğinden sonra marjinal verimin düştüğü içbükey (azalan verimli) bir etkinlik eğrisi uygulandı.',
-    citation: 'Plant, Ericsson, Hill & Asberg (2005); Nonis & Hudson (2010)',
+      'Günlük 4 saat sonrası eğimi azalan içbükey bir etkinlik eğrisi uygulandı; kırılma eşikleri ve eğim katsayıları literatürden birebir değil, şeffaf varsayım olarak işaretlendi.',
+    citation: 'Plant et al. (2005); Nonis & Hudson (2010) + [Varsayım: eğim katsayıları]',
   },
   {
     area: 'Pasif ve bloklu tekrar hatası',
     originalIssue:
       'Tek tip konu blokları ve pasif tekrar listeleri, kısa vadede “öğrendim yanılsaması” yaratır ve sınav anında strateji seçimini zayıflatır.',
     yksFix:
-      'Haftalık program; aktif geri çağırma (test), karma soru çözümü (interleaving) ve sınava kalan güne göre dinamik aralıklı tekrar oranlarına ayrıldı.',
-    citation: 'Dunlosky et al. (2013); Roediger & Karpicke (2006); Rohrer & Taylor (2007)',
+      'Haftalık program; aktif test, karma soru ve aralıklı tekrar bloklarına ayrıldı. YDT kelime ezberi için karma çalışmanın olumsuz etki gösterebileceği uyarısı eklendi.',
+    citation: 'Dunlosky et al. (2013); Roediger & Karpicke (2006); Brunmair & Richter (2019)',
   },
   {
-    area: 'Sabit tekrar aralıkları',
+    area: 'Sabit tekrar aralıkları ve belirsizlik',
     originalIssue:
-      'Kalan süreye bakılmaksızın aynı sıklıkta tekrar önermek, unutma eğrisiyle uyumsuz zaman kaybına yol açar.',
+      'Sabit tekrar aralıkları unutma eğrisini ıskalar; uyku, sapma payı ve bireysel öğrenme hızı belirsizliği tek nokta çıktısında gizlenir.',
     yksFix:
-      'Sınava kalan güne göre optimal tekrar aralığı (ISI) “zamansal sırt” oranıyla (kısa vadede %20–40, uzun vadede %5–10) dinamik olarak hesaplanır.',
-    citation: 'Cepeda et al. (2006, 2008)',
-  },
-  {
-    area: 'Uyku, sapma payı ve belirsizlik',
-    originalIssue:
-      'Öğrencilerin planlarını %100 uygulayacağı varsayılır; uyku kesintisi, başlangıç altyapı farkı ve yıllık standart sapma aralıkları gizlenir.',
-    yksFix:
-      'Ayarlanabilir planlama sapma payı (varsayılan %15, aralık %0–%40), uyku pekiştirme katsayısı, altyapı hızı ve ±%20 duyarlılık bandı eklendi. Deneme çözümü kayıp sayılmaz; aktif test payına dahildir.',
-    citation: 'Buehler et al. (1994); Rasch & Born (2013); Albulescu et al. (2022)',
+      'Cepeda (2008) doğrultusunda kalan güne göre azalan tekrar oranı, uyku pekiştirme katsayısı, ayarlanabilir sapma payı, isteğe bağlı deneme tabanlı τ kalibrasyonu ve saat/puan aralığı eklendi.',
+    citation: 'Cepeda et al. (2006, 2008); Buehler et al. (1994); Rasch & Born (2013)',
   },
 ];
+
+export type AuditStatus = 'supported' | 'partial' | 'assumption_needed';
 
 export interface AcademicCitation {
   id: string;
@@ -351,18 +353,49 @@ export interface AcademicCitation {
   journal: string;
   roleInCalculator: string;
   keyFinding: string;
+  auditStatus: AuditStatus;
+  auditNote: string;
 }
 
 export const ACADEMIC_CITATIONS: AcademicCitation[] = [
+  {
+    id: 'messick-1981',
+    authors: 'Messick, S., & Jungeblut, A.',
+    year: 1981,
+    title: 'Time and method in coaching for the SAT.',
+    journal: 'Psychological Bulletin, 89(2), 191–216.',
+    roleInCalculator: 'Puan artışında azalan verim (doğrusal olmayan zaman-kazanç ilişkisi) ilkesinin dayanağı.',
+    keyFinding:
+      'SAT hazırlık çalışmalarının incelemesinde süre ile puan artışı arasında güçlü ama doğrusal olmayan (logaritmik/azalan verimli) bir ilişki gözlendi.',
+    auditStatus: 'partial',
+    auditNote:
+      'Sınırlılık: Bir SAT çalışmasıdır, YKS çalışması değildir. Ders bazlı τ veya k katsayısı sağlamaz; yalnızca doğrusal olmayan azalan verimi destekler.',
+  },
+  {
+    id: 'heathcote-2000',
+    authors: 'Heathcote, A., Brown, S., & Mewhort, D. J. K.',
+    year: 2000,
+    title: 'The power law repealed: The case for an exponential law of practice.',
+    journal: 'Psychonomic Bulletin & Review, 7(2), 185–207.',
+    roleInCalculator: 'Bireysel düzeyde üstel öğrenme eğrisi biçiminin seçilmesi.',
+    keyFinding:
+      'Grup ortalamalarında güç yasası gibi görünen eğrilerin toplulaştırma artefaktı olabileceğini; bireysel pratik eğrilerine üstel fonksiyonun daha iyi uyduğunu gösterdi.',
+    auditStatus: 'partial',
+    auditNote:
+      'Sınırlılık: Tepki süresi (response time) görevleri ölçülmüştür, sınav neti değildir. YKS’de k ve τ katsayıları literatürden değil varsayım veya kişisel kalibrasyonla belirlenir.',
+  },
   {
     id: 'cepeda-2006',
     authors: 'Cepeda, N. J., Pashler, H., Vul, E., Wixted, J. T., & Rohrer, D.',
     year: 2006,
     title: 'Distributed practice in verbal recall tasks: A review and quantitative synthesis.',
     journal: 'Psychological Bulletin, 132(3), 354–380.',
-    roleInCalculator: 'Aralıklı tekrarın toplu (cramming) çalışmaya göre üstünlük katsayısı.',
+    roleInCalculator: 'Dağıtılmış çalışmanın toplu çalışmaya göre niteliksel üstünlüğü.',
     keyFinding:
-      '317 deney ve 839 değerlendirme sonucunda dağıtılmış çalışmanın uzun vadeli hatırlamayı tutarlı şekilde yükselttiğini kanıtladı.',
+      '317 deney ve 839 değerlendirme sonucunda dağıtılmış çalışmanın uzun vadeli sözel hatırlamayı tutarlı biçimde yükselttiğini gösterdi.',
+    auditStatus: 'partial',
+    auditNote:
+      'Denetim: Önceki metindeki “üstünlük katsayısı” ifadesi abartılıydı; çalışma ×0,65 / ×0,85 / ×1,00 gibi bir saat çarpanı üretmez.',
   },
   {
     id: 'cepeda-2008',
@@ -370,9 +403,12 @@ export const ACADEMIC_CITATIONS: AcademicCitation[] = [
     year: 2008,
     title: 'Spacing effects in learning: A temporal ridgeline of optimal retention.',
     journal: 'Psychological Science, 19(11), 1095–1102.',
-    roleInCalculator: 'Kalan güne göre dinamik tekrar aralığı (ISI) hesabı.',
+    roleInCalculator: 'Kalan güne göre azalan optimal tekrar aralığı (ISI) oranı.',
     keyFinding:
-      'Optimal tekrar aralığı, sınav 1 hafta uzaktaysa sürenin yaklaşık %20–40’ı, 1 yıl uzaktaysa yaklaşık %5–10’u civarındadır.',
+      'Optimal tekrar aralığı, 1 haftalık gecikmede sürenin yaklaşık %20–40’ı, 1 yıllık gecikmede ise yaklaşık %5–10’u civarındadır.',
+    auditStatus: 'partial',
+    auditNote:
+      'Denetim: Arayüzdeki 0,42 − 0,135·log₁₀(Gün) eğrisi makaleden alınmış hazır denklem değil, bu iki aralığa oturtulan yaklaşıklama [Varsayım]dır.',
   },
   {
     id: 'roediger-2006',
@@ -380,9 +416,12 @@ export const ACADEMIC_CITATIONS: AcademicCitation[] = [
     year: 2006,
     title: 'Test-enhanced learning: Taking memory tests improves long-term retention.',
     journal: 'Psychological Science, 17(3), 249–255.',
-    roleInCalculator: 'Aktif geri çağırma (%35 test) yönteminin verim çarpanı.',
+    roleInCalculator: 'Haftalık bloklarda aktif geri çağırma (test) ağırlığı.',
     keyFinding:
-      'Tekrar okuma yalnızca 5 dakika sonra üstün görünür; 2 gün ve 1 hafta sonraki ölçümlerde test çözerek öğrenme belirgin biçimde öne geçer.',
+      'Tekrar okuma 5 dakika sonra üstün görünse de 2 gün ve 1 hafta sonraki hatırlamada test çözerek öğrenme belirgin biçimde öne geçer.',
+    auditStatus: 'partial',
+    auditNote:
+      'Denetim: Çalışma saat başına ×1,00 ile ×0,65 gibi evrensel bir verim çarpanı kanıtlamaz; yalnızca test pratiğinin uzun vadeli üstünlüğünü destekler.',
   },
   {
     id: 'dunlosky-2013',
@@ -390,9 +429,12 @@ export const ACADEMIC_CITATIONS: AcademicCitation[] = [
     year: 2013,
     title: 'Improving students’ learning with effective learning techniques.',
     journal: 'Psychological Science in the Public Interest, 14(1), 4–58.',
-    roleInCalculator: 'Pasif, karma ve aktif-aralıklı çalışma profillerinin karşılaştırılması.',
+    roleInCalculator: 'Pasif, karma ve aktif-aralıklı yöntemlerin göreli sıralaması.',
     keyFinding:
-      '10 yaygın teknik arasında deneme testi ve dağıtılmış çalışma en yüksek etkiye sahipken, tekrar okuma ve altını çizme düşük etkilidir.',
+      '10 yaygın teknik arasında deneme testi ve dağıtılmış çalışma yüksek; tekrar okuma ve altını çizme düşük yararlılıkta sınıflandırıldı.',
+    auditStatus: 'assumption_needed',
+    auditNote:
+      'Denetim: Makale “pasif yöntem ≈ %65 verimdir” sayısını vermez. ×0,65 / ×0,85 / ×1,00 çarpanları hesaplayıcıda kalibre edilmiş [Varsayım]lardır.',
   },
   {
     id: 'rohrer-2007',
@@ -400,9 +442,12 @@ export const ACADEMIC_CITATIONS: AcademicCitation[] = [
     year: 2007,
     title: 'The shuffling of mathematics problems improves learning.',
     journal: 'Instructional Science, 35(6), 481–498.',
-    roleInCalculator: 'Haftalık programdaki karma (interleaved) soru blokları.',
+    roleInCalculator: 'Matematik bloklarına karma (interleaved) soru payı ayrılması.',
     keyFinding:
-      'Farklı problem türlerini karıştırarak çözmek, öğrencinin hangi formül veya yöntemi seçeceğini öğrenmesini sağlayarak 1 hafta sonraki test başarısını yükseltir.',
+      'Farklı problem türlerini karıştırarak çözmek, strateji seçimini güçlendirip 1 hafta sonraki test başarısını yükseltti.',
+    auditStatus: 'assumption_needed',
+    auditNote:
+      'Denetim: Makale ×0,85 göreli verim çarpanını ölçmez; yalnızca karma soru sırasının bloklu çözümden üstün olduğunu destekler.',
   },
   {
     id: 'plant-2005',
@@ -410,9 +455,12 @@ export const ACADEMIC_CITATIONS: AcademicCitation[] = [
     year: 2005,
     title: 'Why study time does not predict grade point average across college students.',
     journal: 'Contemporary Educational Psychology, 30(1), 96–116.',
-    roleInCalculator: 'Günlük 4 saat üzeri derin çalışma için azalan verim eğrisi.',
+    roleInCalculator: 'Ham saat yerine nitelikli odak süresinin esas alınması ilkesi.',
     keyFinding:
-      'Ham çalışma süresi tek başına not ortalamasını zayıf açıklar; dikkat kalitesi ve bilinçli pratik sınırı belirleyicidir.',
+      'Ham çalışma süresi tek başına not ortalamasını zayıf açıklar; dikkat kalitesi ve bilinçli pratik belirleyicidir.',
+    auditStatus: 'assumption_needed',
+    auditNote:
+      'Denetim: Makale 4s / 6s / 8s kırılma noktalarını veya 0,92 / 0,72 / 0,48 / 0,22 eğimlerini vermez; bu eğri tamamen [Varsayım]dır.',
   },
   {
     id: 'nonis-2010',
@@ -420,9 +468,12 @@ export const ACADEMIC_CITATIONS: AcademicCitation[] = [
     year: 2010,
     title: 'Performance of college students: Impact of study time and study habits.',
     journal: 'Journal of Education for Business, 85(4), 229–238.',
-    roleInCalculator: 'Süre ile çalışma alışkanlığı etkileşiminin birleşik verim modeli.',
+    roleInCalculator: 'Süre ile çalışma alışkanlığının birlikte değerlendirilmesi.',
     keyFinding:
       'Çalışma süresinin performansa katkısı zayıf ve koşulludur; verimi belirleyen unsur zaman yönetimi ve strateji kalitesidir.',
+    auditStatus: 'assumption_needed',
+    auditNote:
+      'Denetim: Günlük etkin saat formülündeki sabit sayıları doğrudan desteklemez; yalnızca niteliksel etkileşimi destekler.',
   },
   {
     id: 'rasch-2013',
@@ -430,9 +481,12 @@ export const ACADEMIC_CITATIONS: AcademicCitation[] = [
     year: 2013,
     title: 'About sleep’s role in memory.',
     journal: 'Physiological Reviews, 93(2), 681–766.',
-    roleInCalculator: 'Uyku süresi pekiştirme katsayısı (6 saat altı keskin düşüş).',
+    roleInCalculator: 'Uyku süresinin bellek pekiştirme üzerindeki niteliksel uyarısı.',
     keyFinding:
-      'Yavaş dalga uykusu (SWS) ve REM uykusu, yeni öğrenilen bildirimsel bilgilerin hipokampustan uzun süreli belleğe aktarılmasında aktif rol oynar.',
+      'Yavaş dalga uykusu (SWS) ve REM uykusu, yeni öğrenilen bilgilerin uzun süreli belleğe aktarılmasında aktif rol oynar.',
+    auditStatus: 'assumption_needed',
+    auditNote:
+      'Denetim: Makalede “6 saat uyku = ×0,86” veya “5 saat = ×0,72” biçiminde katsayı yoktur; uyku çarpanları [Varsayım]dır.',
   },
   {
     id: 'albulescu-2022',
@@ -440,9 +494,12 @@ export const ACADEMIC_CITATIONS: AcademicCitation[] = [
     year: 2022,
     title: '“Give me a break!” A systematic review and meta-analysis on the efficacy of micro-breaks.',
     journal: 'PLOS ONE, 17(8), e0272460.',
-    roleInCalculator: 'Ders bilişsel yüküne göre mikro/uzun mola süresi önerisi.',
+    roleInCalculator: 'Kısa mola (≤10 dk) önerisinin iyi oluş dayanağı.',
     keyFinding:
-      '10 dakika altı molalar enerjiyi artırıp (d=0,36) yorgunluğu azaltır (d=0,35); yüksek bilişsel yükte ise daha uzun toparlanma molaları gerekir.',
+      '10 dakika altı molalar enerjiyi artırıp (d=0,36) yorgunluğu azaltır (d=0,35); ancak genel görev performansı üzerindeki etki küçük ve istatistiksel olarak anlamsızdır (d=0,16, p=0,116).',
+    auditStatus: 'partial',
+    auditNote:
+      'Denetim: Önceki metin performans etkisindeki anlamsızlığı atlamıştı; ayrıca 45/10 veya 50/10 dakika YKS blok uzunlukları çalışma tarafından belirlenmemiştir [Varsayım].',
   },
   {
     id: 'buehler-1994',
@@ -450,9 +507,12 @@ export const ACADEMIC_CITATIONS: AcademicCitation[] = [
     year: 1994,
     title: 'Exploring the “planning fallacy”: Why people underestimate their task completion times.',
     journal: 'Journal of Personality and Social Psychology, 67(3), 366–381.',
-    roleInCalculator: 'Ayarlanabilir planlama sapma payı (varsayılan %15; %0–%40 arası serbest).',
+    roleInCalculator: 'Ayarlanabilir planlama sapma payı kavramı.',
     keyFinding:
-      'Açık uçlu tez planlarında öğrencilerin öngördükleri 33,9 gün yerine 55,5 güne ihtiyaç duyması, sabit tarihli planlarda dahi ölçülü bir sapma payı bırakmanın gerçekçi olduğunu gösterir.',
+      'Lisans tezi tahminlerinde öğrenciler ortalama 33,9 gün öngörürken gerçek süre 55,5 gün olmuştur (planlama yanılgısı).',
+    auditStatus: 'partial',
+    auditNote:
+      'Denetim: Varsayılan %15 sapma payı YKS öğrencilerinden ölçülmüş bir oran değildir; kullanıcı tarafından %0–%40 arası değiştirilebilir [Varsayım]dır.',
   },
   {
     id: 'adesope-2017',
@@ -460,9 +520,12 @@ export const ACADEMIC_CITATIONS: AcademicCitation[] = [
     year: 2017,
     title: 'Rethinking the use of tests: A meta-analysis of practice testing.',
     journal: 'Review of Educational Research, 87(3), 659–701.',
-    roleInCalculator: 'Pasif tekrar (×0,65) ile aktif geri çağırma (×1,00) göreli oran doğrulaması.',
+    roleInCalculator: 'Deneme/uygulama testlerinin tekrar okumaya göre anlamlı avantajı.',
     keyFinding:
-      'Geniş kapsamlı meta-analizde deneme/uygulama testleri toplamda Hedges’ g=0,61; yalnızca tekrar okumaya kıyasla g=0,51 anlamlı kalıcılık avantajı sağladı.',
+      'Meta-analizde deneme testleri toplamda Hedges’ g=0,61; yalnızca tekrar okumaya kıyasla g=0,51 kalıcılık avantajı sağladı.',
+    auditStatus: 'partial',
+    auditNote:
+      'Denetim: Standart sapma birimli Hedges’ g=0,51 doğrudan “×0,65 çalışma saati verimi” anlamına gelmez; sayısal çarpan [Varsayım]dır.',
   },
   {
     id: 'brunmair-2019',
@@ -470,9 +533,11 @@ export const ACADEMIC_CITATIONS: AcademicCitation[] = [
     year: 2019,
     title: 'Similarity matters: A meta-analysis of interleaved learning and its moderators.',
     journal: 'Psychological Bulletin, 145(11), 1029–1052.',
-    roleInCalculator: 'Ders türüne göre karma çalışma uyarısı (Matematikte yararlı, kelime ezberinde bloklu daha iyi).',
+    roleInCalculator: 'Ders türüne göre karma çalışma uyarısı (YDT kelime ezberi istisnası).',
     keyFinding:
-      '59 çalışma (8.466 katılımcı) sonucunda karma çalışma genel olarak g=0,42 ve matematikte g=0,34 katkı sağlarken; kelime ezberinde g=−0,39 ile bloklu çalışmanın gerisinde kaldı.',
+      '59 çalışma (8.466 katılımcı): karma çalışma genel olarak g=0,42 ve matematikte g=0,34; kelime listelerinde ise g=−0,39 ile bloklu çalışmanın gerisindedir.',
+    auditStatus: 'supported',
+    auditNote: 'Denetim: İstatistikler ve YDT kelime uyarısı kaynakla doğrudan uyumludur.',
   },
   {
     id: 'rohrer-2015',
@@ -480,9 +545,11 @@ export const ACADEMIC_CITATIONS: AcademicCitation[] = [
     year: 2015,
     title: 'Interleaved practice improves mathematics learning.',
     journal: 'Journal of Educational Psychology, 107(3), 900–908.',
-    roleInCalculator: 'TYT/AYT Matematik bloklarındaki karma soru dağılımının saha kanıtı.',
+    roleInCalculator: 'Matematikte karma soru çözümünün sınıf içi kanıtı.',
     keyFinding:
-      'Gerçek sınıf ortamında yapılan uzun süreli deneyde karma matematik alıştırmaları, gecikmeli sınavda bloklu çözüme kıyasla belirgin başarı artışı üretti.',
+      'Gerçek sınıf ortamında karma matematik alıştırmaları gecikmeli sınavda bloklu çözüme kıyasla belirgin başarı artışı üretti.',
+    auditStatus: 'supported',
+    auditNote: 'Denetim: Niteliksel olarak desteklenir; sabit bir ×0,85 saat çarpanı sağlamaz.',
   },
   {
     id: 'okano-2019',
@@ -490,9 +557,12 @@ export const ACADEMIC_CITATIONS: AcademicCitation[] = [
     year: 2019,
     title: 'Sleep quality, duration, and consistency are associated with better academic performance in college students.',
     journal: 'npj Science of Learning, 4, 16 (1–5).',
-    roleInCalculator: 'Düzenli uyku vurgusu (tek gecelik değil, haftalar süren uyku tutarlılığı).',
+    roleInCalculator: 'Düzenli ve tutarlı uyku alışkanlığının önemi.',
     keyFinding:
-      'MIT öğrencileriyle yapılan nesnel takip çalışmasında uyku süresi, kalitesi ve tutarlılığı dönem notlarındaki varyansın yaklaşık %25’ini açıkladı; sınav öncesi tek gece tek başına belirleyici değildi.',
+      'MIT öğrencileri (n=88) takibinde uyku süresi, kalitesi ve tutarlılığı not varyansının yaklaşık %25’ini açıkladı; tek gecelik sınav öncesi uyku anlamlı değildi.',
+    auditStatus: 'partial',
+    auditNote:
+      'Denetim: Korelasyonel üniversite örneklemidir; nedensel bir YKS uyku katsayısı değildir.',
   },
   {
     id: 'gollwitzer-2006',
@@ -502,7 +572,42 @@ export const ACADEMIC_CITATIONS: AcademicCitation[] = [
     journal: 'Advances in Experimental Social Psychology, 38, 69–119.',
     roleInCalculator: 'Haftalık programdaki “Eğer–Öyleyse” başlama kuralı önerisi.',
     keyFinding:
-      '94 bağımsız deneyde “Eğer şu saat/durum olursa şu görevi başlatacağım” biçimindeki somut planların hedefe ulaşmada d=0,65 orta-büyük etki yarattığı doğrulandı.',
+      '94 bağımsız testte somut “Eğer–Öyleyse” uygulama niyetleri hedefe ulaşmada d=0,65 etki büyüklüğü üretti.',
+    auditStatus: 'supported',
+    auditNote: 'Denetim: İstatistikler kaynakla uyumludur; hesaplamada çarpan olarak kullanılmaz, yalnızca davranış önerisidir.',
+  },
+];
+
+export const MODEL_ASSUMPTIONS_LIST: Array<{ parameter: string; value: string; reason: string }> = [
+  {
+    parameter: 'Ders bazlı k ve τ = k·C/2',
+    value: 'k = 4,0 – 11,0 sa/net (r = 0,5’te)',
+    reason: 'YKS için yayımlanmış evrensel bir τ verisi yoktur; başlangıç varsayımıdır ve isteğe bağlı deneme verisiyle kişiselleştirilebilir.',
+  },
+  {
+    parameter: 'Saat ve hız belirsizlik bandı',
+    value: '±%20 (0,8× – 1,2×)',
+    reason: 'Bireysel öğrenme hızı farklarını tek sayı yerine aralık olarak göstermek için kullanılan duyarlılık bandıdır.',
+  },
+  {
+    parameter: 'Günlük odak eğrisi eğimleri',
+    value: '0–4s: 0,92 · 4–6s: 0,72 · 6–8s: 0,48 · 8s+: 0,22',
+    reason: 'Plant et al. (2005) yalnızca niteliksel azalan verimi destekler; kırılma noktaları kalibrasyon varsayımıdır.',
+  },
+  {
+    parameter: 'Yöntem verim çarpanları',
+    value: 'Pasif 0,65 · Karma 0,85 · Aktif+Aralıklı 1,00',
+    reason: 'Literatür tekniklerin sırasını destekler; bu kesin oranlar doğrudan ölçülmüş sabitler değildir.',
+  },
+  {
+    parameter: 'Uyku ve dinlenme düzeltmesi',
+    value: 'Uyku 0,50–1,00 · 7 gün: 0,94 · Sapma: %15',
+    reason: 'Rasch & Born (2013) ve Buehler et al. (1994) ilkelerinden esinlenen ayarlanabilir varsayımlardır.',
+  },
+  {
+    parameter: 'Altyapı hızı ve ÖSYM puan bandı',
+    value: '0,80 / 1,00 / 1,25 · ±11–14 puan',
+    reason: 'Bireysel ön bilgi ve yıllık standart sapma kaymasını yansıtmak için eklenen şeffaf varsayımlardır.',
   },
 ];
 
