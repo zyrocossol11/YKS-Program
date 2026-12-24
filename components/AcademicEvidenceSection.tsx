@@ -78,7 +78,7 @@ export function AcademicEvidenceSection() {
             <div>
               <dt className="font-medium text-[#111827]">3. Azalan Verimli Günlük Etkin Saat</dt>
               <dd className="mt-1 font-mono text-[#374151]">
-                0–3,0s: ×0,90 · 3,0–4,5s: ×0,55 · 4,5–6,5s: ×0,25 · 6,5s+: ×0,08
+                0–4s: ×0,92 · 4–6s: ×0,72 · 6–8s: ×0,48 · 8s+: ×0,22
               </dd>
             </div>
             <div>
@@ -88,9 +88,9 @@ export function AcademicEvidenceSection() {
               </dd>
             </div>
             <div>
-              <dt className="font-medium text-[#111827]">5. Katı Kesinti Zinciri (Buehler 1994)</dt>
+              <dt className="font-medium text-[#111827]">5. Nesnel Süre ve Zorluk Modeli (Çift Kesinti Yok)</dt>
               <dd className="mt-1 font-mono text-[#374151]">
-                Net Süre = Odak × Uyku × Yöntem (maks. 1,00) × (0,88 dinlenme yoksa) × (1 − Fire) × 0,80 (deneme payı)
+                Net Süre = Odak × Uyku × Yöntem (0,65–1,00) × (0,94 dinlenme yoksa) × (1 − Sapma) · Zorluk(r) = 0,60 + 1,20·r²
               </dd>
             </div>
           </dl>
@@ -102,21 +102,16 @@ export function AcademicEvidenceSection() {
           </h3>
           <ul className="mt-4 space-y-2.5 text-xs leading-relaxed text-[#4b5563]">
             <li>
-              <strong className="font-medium text-[#111827]">Yıllık standart sapma farkı:</strong>{' '}
-              ÖSYM gerçek puanları her yıl aday dağılımının ortalama ve standart sapmasıyla
-              hesaplar; bu nedenle araç tek kesin puan yerine ±11–14 puanlık belirsizlik
-              bandı gösterir.
+              <strong className="font-medium text-[#111827]">Literatür vs. kalibrasyon ayrımı:</strong>{' '}
+              Aralıklı tekrar (Cepeda), aktif geri çağırma (Roediger), pasif/karma oranları (Dunlosky) ve uyku etkisi (Rasch &amp; Born) doğrudan hakemli bulgulara dayanır. Ders başına saat katsayıları ise tipik YKS verisi için kalibre edilmiş şeffaf varsayımlardır.
             </li>
             <li>
-              <strong className="font-medium text-[#111827]">Bireysel başlangıç farkı:</strong>{' '}
-              Ders başına tahmini saat katsayıları tipik lise/mezun adayı ortalamasıdır;
-              temel bilgi düzeyi, okul/kurs desteği ve odak kalitesi gerçek hızı değiştirir.
+              <strong className="font-medium text-[#111827]">Belirsizlik ve duyarlılık bandı:</strong>{' '}
+              ÖSYM yıllık standart sapma farkı için ±11–14 puanlık bant; bireysel öğrenme hızı farkları için ayrıca ±%20 hız duyarlılık aralığı gösterilir.
             </li>
             <li>
-              <strong className="font-medium text-[#111827]">Veri gizliliği:</strong>{' '}
-              Hiçbir sunucuya veri gönderilmez; girdiğiniz net ve program bilgileri yalnızca
-              tarayıcınızın yerel belleğinde (<span className="font-mono">localStorage</span>)
-              saklanır.
+              <strong className="font-medium text-[#111827]">Deneme çözümü kayıp sayılmaz:</strong>{' '}
+              Zamanlı denemeler ve hata analizi toplam bütçeden silinmek yerine aktif test payının içinde sayılır.
             </li>
           </ul>
         </div>

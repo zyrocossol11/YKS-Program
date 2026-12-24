@@ -1,15 +1,14 @@
 import {
+  BASELINE_PACES,
   STUDY_METHODS,
   SUBJECT_DEFINITIONS,
   TRACK_DEFINITIONS,
   TURKISH_WEEKDAYS,
+  type BaselinePace,
   type StudyMethod,
   type SubjectKey,
   type TrackId,
 } from './yks-data';
-
-/** Fraction of total effective study time reserved for timed mock exams and error review */
-export const MOCK_EXAM_OVERHEAD_RATIO = 0.2;
 
 export interface SimulationInput {
   track: TrackId;
@@ -17,8 +16,10 @@ export interface SimulationInput {
   studyDaysPerWeek: number;
   dailyRawHours: number;
   sleepHours: number;
-  /** Fraction of planned schedule actually lost to real-world friction (0.10 - 0.35, default 0.22) */
+  /** Fraction of planned schedule lost to illness, school exams, or skipped days (0.00 - 0.40, default 0.15) */
   frictionRate?: number;
+  /** Prior familiarity with the curriculum ('foundation' | 'standard' | 'review', default 'standard') */
+  baselinePace?: BaselinePace;
   diplomaGrade: number;
   isBrokenOBP: boolean;
   studyMethod: StudyMethod;
@@ -92,7 +93,7 @@ export interface WeeklyDayPlan {
   blocks: WeeklyBlock[];
 }
 
-export type FeasibilityStatus = 'realistic' | 'borderline' | 'unrealistic' | 'burnout';
+export type FeasibilityStatus = 'sufficient' | 'tight' | 'insufficient' | 'overload';
 
 export interface DeductionBreakdown {
   rawHoursRemaining: number;
@@ -101,21 +102,28 @@ export interface DeductionBreakdown {
   afterMethodHours: number;
   afterRestPenaltyHours: number;
   afterFrictionHours: number;
-  afterMockExamReserveHours: number;
-  mockExamReservedHours: number;
   frictionRate: number;
   restDayPenaltyFactor: number;
+}
+
+export interface SensitivityRange {
+  slowerScore: number;
+  centralScore: number;
+  fasterScore: number;
 }
 
 export interface SimulationReport {
   currentScore: ScoreBreakdown;
   targetScore: ScoreBreakdown;
   projectedScore: ScoreBreakdown;
+  sensitivity: SensitivityRange;
   scoreShortfall: number;
+  scoreSurplus: number;
   effectiveDailyHours: number;
   dailyEfficiencyRatio: number;
   sleepFactor: number;
   strategyMultiplier: number;
+  baselinePaceMultiplier: number;
   restDayPenaltyFactor: number;
   frictionRate: number;
   netEffectiveDailyHours: number;
@@ -238,37 +246,37 @@ export function calculateYKSScore(
 }
 
 /**
- * Strict diminishing returns curve informed by Plant, Ericsson, Hill & Asberg (2005)
- * and Nonis & Hudson (2010): deep deliberate practice caps sharply beyond 3-4.5h/day.
+ * Neutral diminishing returns curve informed by Plant, Ericsson, Hill & Asberg (2005)
+ * and Nonis & Hudson (2010). Exam prep mixes high-strain problem solving with moderate-load
+ * review and timed tests, so efficiency stays high up to ~4h, tapers moderately between 4-6h,
+ * and drops more steeply beyond 6-8h due to fatigue.
  */
 export function calculateEffectiveDailyHours(rawHours: number): number {
   const h = clamp(rawHours, 0, 14);
-  if (h <= 3.0) {
-    return round2(h * 0.9);
+  if (h <= 4.0) {
+    return round2(h * 0.92);
   }
-  if (h <= 4.5) {
-    return round2(3.0 * 0.9 + (h - 3.0) * 0.55);
+  if (h <= 6.0) {
+    return round2(4.0 * 0.92 + (h - 4.0) * 0.72);
   }
-  if (h <= 6.5) {
-    return round2(3.0 * 0.9 + 1.5 * 0.55 + (h - 4.5) * 0.25);
+  if (h <= 8.0) {
+    return round2(4.0 * 0.92 + 2.0 * 0.72 + (h - 6.0) * 0.48);
   }
-  // Above 6.5 raw hours/day, acute mental fatigue drives marginal returns near zero
-  return round2(3.0 * 0.9 + 1.5 * 0.55 + 2.0 * 0.25 + (h - 6.5) * 0.08);
+  return round2(4.0 * 0.92 + 2.0 * 0.72 + 2.0 * 0.48 + (h - 8.0) * 0.22);
 }
 
 /**
- * Strict sleep consolidation penalty based on Rasch & Born (2013):
- * memory transfer from hippocampus to neocortex drops sharply below 7 hours.
+ * Calibrated sleep consolidation factor based on Rasch & Born (2013):
+ * healthy 7-9h sleep preserves full consolidation; measurable impairment grows below 7h.
  */
 export function calculateSleepFactor(sleepHours: number): number {
   const s = clamp(sleepHours, 3, 11);
-  if (s >= 7.5 && s <= 9) return 1.0;
-  if (s > 9) return round2(Math.max(0.9, 1.0 - (s - 9) * 0.05));
-  if (s >= 7.0) return round2(0.94 + ((s - 7.0) / 0.5) * 0.06);
-  if (s >= 6.5) return round2(0.84 + ((s - 6.5) / 0.5) * 0.1);
-  if (s >= 6.0) return round2(0.7 + ((s - 6.0) / 0.5) * 0.14);
-  // Below 6 hours: severe consolidation impairment
-  return round2(Math.max(0.35, 0.7 - (6.0 - s) * 0.22));
+  if (s >= 7.0 && s <= 9.0) return 1.0;
+  if (s > 9.0) return round2(Math.max(0.94, 1.0 - (s - 9.0) * 0.03));
+  if (s >= 6.5) return round2(0.94 + ((s - 6.5) / 0.5) * 0.06);
+  if (s >= 6.0) return round2(0.86 + ((s - 6.0) / 0.5) * 0.08);
+  if (s >= 5.0) return round2(0.72 + (s - 5.0) * 0.14);
+  return round2(Math.max(0.5, 0.72 - (5.0 - s) * 0.14));
 }
 
 export function calculateStrategyMultiplier(method: StudyMethod): number {
@@ -340,43 +348,89 @@ export function calculateBreakPolicy(dailyRawHours: number): BreakPolicy {
   };
 }
 
+function marginalHoursPerNet(
+  baseHoursPerNet: number,
+  net: number,
+  maxQuestions: number,
+  paceMultiplier: number
+): number {
+  const ratio = clamp(net / maxQuestions, 0, 1);
+  // Smooth quadratic difficulty curve without arbitrary cliffs: 0.60x near 0%, 0.90x at 50%, 1.80x near 100%
+  const difficultyFactor = 0.6 + 1.2 * ratio * ratio;
+  return (baseHoursPerNet * difficultyFactor) / Math.max(0.5, paceMultiplier);
+}
+
 /**
- * Steep asymptotic net-ceiling difficulty model:
- * moving toward >80-85% of a subject's max questions takes sharply more hours per net.
+ * Smooth asymptotic net-ceiling difficulty model:
+ * moving from 0->20 nets costs noticeably less per net than moving from 30->40 nets.
  */
 export function estimateHoursForNetGap(
   baseHoursPerNet: number,
   currentNet: number,
   targetNet: number,
-  maxQuestions: number
+  maxQuestions: number,
+  paceMultiplier: number = 1.0
 ): number {
   const gap = Math.max(0, targetNet - currentNet);
   if (gap <= 0) return 0;
 
-  // Integrate in 0.5-net slices so high-ceiling targets pay true asymptotic cost
   let total = 0;
-  const steps = Math.max(1, Math.ceil(gap / 0.5));
+  const steps = Math.max(1, Math.ceil(gap / 0.25));
   const stepSize = gap / steps;
   for (let i = 0; i < steps; i++) {
     const midNet = currentNet + (i + 0.5) * stepSize;
-    const ratio = clamp(midNet / maxQuestions, 0, 1);
-    const asymptoticFactor = 0.85 + 2.5 * ratio * ratio;
-    const tailPenalty = ratio > 0.82 ? 1.35 : 1.0;
-    total += stepSize * baseHoursPerNet * asymptoticFactor * tailPenalty;
+    total += stepSize * marginalHoursPerNet(baseHoursPerNet, midNet, maxQuestions, paceMultiplier);
   }
   return round1(total);
 }
 
 /**
- * Computes subject net gaps, marginal ÖSYM points per net, asymptotic hours needed,
- * and realistically achievable projected nets given the available budget.
+ * Exact forward integration: given a subject's effective hour budget, computes the
+ * net reached along the exact same marginal difficulty curve (zero double-counting).
+ */
+export function projectNetForAllocatedHours(
+  baseHoursPerNet: number,
+  currentNet: number,
+  targetNet: number,
+  maxQuestions: number,
+  allocatedHours: number,
+  paceMultiplier: number = 1.0
+): number {
+  if (allocatedHours <= 0 || targetNet <= currentNet) {
+    return round2(clamp(currentNet, 0, maxQuestions));
+  }
+
+  let remainingHours = allocatedHours;
+  let net = clamp(currentNet, 0, maxQuestions);
+  const cap = clamp(targetNet, net, maxQuestions);
+  const stepNet = 0.1;
+
+  while (net < cap && remainingHours > 0) {
+    const delta = Math.min(stepNet, cap - net);
+    const midNet = net + delta / 2;
+    const cost = delta * marginalHoursPerNet(baseHoursPerNet, midNet, maxQuestions, paceMultiplier);
+    if (remainingHours >= cost) {
+      remainingHours -= cost;
+      net += delta;
+    } else {
+      net += delta * (remainingHours / cost);
+      remainingHours = 0;
+    }
+  }
+  return round2(clamp(net, currentNet, cap));
+}
+
+/**
+ * Computes subject net gaps, marginal ÖSYM points per net, smooth hours needed,
+ * and exact projected nets given the available effective budget.
  */
 export function calculateSubjectPriorities(
   track: TrackId,
   currentNets: Record<SubjectKey, number>,
   targetNets: Record<SubjectKey, number>,
   weeklyEffectiveHours: number,
-  coverageRatio: number = 1
+  totalEffectiveHoursBudget?: number,
+  paceMultiplier: number = 1.0
 ): SubjectPriority[] {
   const trackDef = TRACK_DEFINITIONS[track];
   const maxTrackWeight = trackDef.subjects.reduce(
@@ -397,7 +451,8 @@ export function calculateSubjectPriorities(
       def.baseHoursPerNet,
       currentNet,
       targetNet,
-      def.maxQuestions
+      def.maxQuestions,
+      paceMultiplier
     );
 
     const roiPointsPerHour =
@@ -426,7 +481,6 @@ export function calculateSubjectPriorities(
   });
 
   const totalHoursNeeded = rawItems.reduce((s, item) => s + item.estimatedEffectiveHoursNeeded, 0);
-  const boundedCoverage = clamp(coverageRatio, 0, 1);
 
   return rawItems
     .map((item) => {
@@ -437,12 +491,22 @@ export function calculateSubjectPriorities(
         share = maxTrackWeight > 0 ? item.weightShare / maxTrackWeight : 1 / rawItems.length;
       }
 
-      // Concave realistic attainment: even partial time rarely closes the hardest tail nets
-      const projectedGain =
-        item.netGap > 0 ? item.netGap * Math.pow(boundedCoverage, 1.08) : 0;
-      const projectedNet = round2(
-        clamp(item.currentNet + projectedGain, item.currentNet, item.targetNet)
-      );
+      const allocatedTotal =
+        totalEffectiveHoursBudget !== undefined
+          ? totalEffectiveHoursBudget * share
+          : item.estimatedEffectiveHoursNeeded;
+
+      const projectedNet =
+        item.netGap > 0
+          ? projectNetForAllocatedHours(
+              SUBJECT_DEFINITIONS[item.key].baseHoursPerNet,
+              item.currentNet,
+              item.targetNet,
+              item.maxQuestions,
+              allocatedTotal,
+              paceMultiplier
+            )
+          : item.currentNet;
 
       return {
         ...item,
@@ -561,14 +625,18 @@ export function generateWeeklySchedule(
 }
 
 /**
- * Generates the strict, zero-optimism-bias YKS calculation report.
+ * Generates an objective, non-biased YKS calculation report with ±20% pace sensitivity.
+ * Timed mock exams and error analysis count directly as active retrieval practice within
+ * the budget rather than being subtracted as lost time.
  */
 export function buildSimulationReport(input: SimulationInput): SimulationReport {
   const daysUntilExam = Math.round(clamp(input.daysUntilExam, 3, 540));
   const studyDaysPerWeek = Math.round(clamp(input.studyDaysPerWeek, 3, 7));
   const dailyRawHours = clamp(input.dailyRawHours, 1, 14);
   const sleepHours = clamp(input.sleepHours, 3, 11);
-  const frictionRate = round2(clamp(input.frictionRate ?? 0.22, 0.1, 0.35));
+  const frictionRate = round2(clamp(input.frictionRate ?? 0.15, 0.0, 0.4));
+  const baselinePace: BaselinePace = input.baselinePace ?? 'standard';
+  const baselinePaceMultiplier = BASELINE_PACES[baselinePace].multiplier;
 
   const currentScore = calculateYKSScore(
     input.track,
@@ -588,7 +656,8 @@ export function buildSimulationReport(input: SimulationInput): SimulationReport 
     dailyRawHours > 0 ? round2(effectiveDailyHours / dailyRawHours) : 0;
   const sleepFactor = calculateSleepFactor(sleepHours);
   const strategyMultiplier = calculateStrategyMultiplier(input.studyMethod);
-  const restDayPenaltyFactor = studyDaysPerWeek === 7 ? 0.88 : 1.0;
+  // Modest recovery discount when taking zero rest days per week
+  const restDayPenaltyFactor = studyDaysPerWeek === 7 ? 0.94 : 1.0;
 
   const totalActiveDaysRemaining = Math.max(
     1,
@@ -600,37 +669,27 @@ export function buildSimulationReport(input: SimulationInput): SimulationReport 
   const afterMethodHours = round1(afterSleepHours * strategyMultiplier);
   const afterRestPenaltyHours = round1(afterMethodHours * restDayPenaltyFactor);
   const afterFrictionHours = round1(afterRestPenaltyHours * (1 - frictionRate));
-  const mockExamReservedHours = round1(afterFrictionHours * MOCK_EXAM_OVERHEAD_RATIO);
-  const afterMockExamReserveHours = round1(afterFrictionHours - mockExamReservedHours);
 
-  const netEffectiveDailyHours = round2(afterMockExamReserveHours / totalActiveDaysRemaining);
+  const netEffectiveDailyHours = round2(afterFrictionHours / totalActiveDaysRemaining);
   const weeklyEffectiveHours = round1(netEffectiveDailyHours * studyDaysPerWeek);
 
-  // First pass to compute total asymptotic hours needed
-  const basePriorities = calculateSubjectPriorities(
-    input.track,
-    input.currentNets,
-    input.targetNets,
-    weeklyEffectiveHours,
-    1
-  );
-  const totalEffectiveHoursNeeded = round1(
-    basePriorities.reduce((s, p) => s + p.estimatedEffectiveHoursNeeded, 0)
-  );
-
-  const coverageRatio =
-    totalEffectiveHoursNeeded > 0
-      ? round2(afterMockExamReserveHours / totalEffectiveHoursNeeded)
-      : 1.5;
-
-  // Second pass to compute realistic projected nets under actual budget
   const priorities = calculateSubjectPriorities(
     input.track,
     input.currentNets,
     input.targetNets,
     weeklyEffectiveHours,
-    coverageRatio
+    afterFrictionHours,
+    baselinePaceMultiplier
   );
+
+  const totalEffectiveHoursNeeded = round1(
+    priorities.reduce((s, p) => s + p.estimatedEffectiveHoursNeeded, 0)
+  );
+
+  const coverageRatio =
+    totalEffectiveHoursNeeded > 0
+      ? round2(afterFrictionHours / totalEffectiveHoursNeeded)
+      : 1.5;
 
   const projectedNets: Record<SubjectKey, number> = { ...input.currentNets };
   for (const p of priorities) {
@@ -643,87 +702,123 @@ export function buildSimulationReport(input: SimulationInput): SimulationReport 
     input.isBrokenOBP
   );
 
+  // Neutral ±20% learning-pace sensitivity range
+  const slowerPriorities = calculateSubjectPriorities(
+    input.track,
+    input.currentNets,
+    input.targetNets,
+    weeklyEffectiveHours,
+    afterFrictionHours,
+    baselinePaceMultiplier * 0.8
+  );
+  const fasterPriorities = calculateSubjectPriorities(
+    input.track,
+    input.currentNets,
+    input.targetNets,
+    weeklyEffectiveHours,
+    afterFrictionHours,
+    baselinePaceMultiplier * 1.2
+  );
+  const slowerNets: Record<SubjectKey, number> = { ...input.currentNets };
+  const fasterNets: Record<SubjectKey, number> = { ...input.currentNets };
+  for (const p of slowerPriorities) slowerNets[p.key] = p.projectedNet;
+  for (const p of fasterPriorities) fasterNets[p.key] = p.projectedNet;
+  const slowerScore = calculateYKSScore(
+    input.track,
+    slowerNets,
+    input.diplomaGrade,
+    input.isBrokenOBP
+  ).placementScore;
+  const fasterScore = calculateYKSScore(
+    input.track,
+    fasterNets,
+    input.diplomaGrade,
+    input.isBrokenOBP
+  ).placementScore;
+
   const scoreShortfall =
     targetScore.meetsThreshold && projectedScore.meetsThreshold
       ? round1(Math.max(0, targetScore.placementScore - projectedScore.placementScore))
       : 0;
+  const scoreSurplus =
+    targetScore.meetsThreshold && projectedScore.meetsThreshold
+      ? round1(Math.max(0, projectedScore.placementScore - targetScore.placementScore))
+      : 0;
 
   const warnings: string[] = [];
   if (coverageRatio < 0.85) {
-    const gapHours = Math.round(totalEffectiveHoursNeeded - afterMockExamReserveHours);
+    const gapHours = Math.round(totalEffectiveHoursNeeded - afterFrictionHours);
     warnings.push(
-      `Süre açığı kritik: Mevcut plan, deneme ve %${Math.round(
-        frictionRate * 100
-      )} fire payı düşüldükten sonra hedefin yaklaşık ${gapHours} net etkin saat gerisinde kalıyor.`
+      `Mevcut parametrelerle yaklaşık ${gapHours} etkin saatlik süre açığı var. Hedef netler, kalan gün veya günlük süre/yöntem yeniden dengelenebilir.`
     );
   } else if (coverageRatio < 1.15) {
     warnings.push(
-      'Emniyet payı yok (%15 tampon altı): Tek bir hastalık, okul sınav haftası veya motivasyon kaybı hedefi doğrudan kaçırmanıza neden olur.'
+      'Hedef ile mevcut kapasite birbirine çok yakın (%85–%115 bandı). Sapma payındaki küçük değişimler sonucu doğrudan etkiler.'
     );
   }
   if (studyDaysPerWeek === 7) {
     warnings.push(
-      'Haftada 7 gün aralıksız çalışma: Dinlenme günü olmadan birikimli yorgunluk nedeniyle toplam verim %12 düşürüldü.'
+      'Haftada 7 gün çalışma seçildi: Tam dinlenme günü olmadığı için birikimli yorgunluk kaynaklı %6 verim düzeltmesi uygulandı.'
     );
   }
   if (sleepHours < 7.0) {
     warnings.push(
-      `Uyku süresi ${sleepHours.toFixed(1).replace('.', ',')} saat: Hafıza pekiştirme verimi %${Math.round(
+      `Uyku süresi ${sleepHours.toFixed(1).replace('.', ',')} saat: 7 saat altında bellek pekiştirme katsayısı %${Math.round(
         sleepFactor * 100
-      )} düzeyine geriliyor (Rasch & Born, 2013). 7,5 saat altı kronik kayıp üretir.`
+      )} olarak hesaplandı (Rasch & Born, 2013).`
     );
   }
-  if (dailyRawHours > 6.5) {
+  if (dailyRawHours > 8.0) {
     warnings.push(
-      `Günlük ${dailyRawHours.toFixed(1).replace('.', ',')} ham saat sürdürülebilir derin odak eşiğinin üzerinde; 6,5 saatten sonra eklenen her saat yaklaşık 5 dakika etkin verim üretir (Plant & Ericsson, 2005).`
+      `Günlük ${dailyRawHours.toFixed(1).replace('.', ',')} ham saatte 8 saat sonrası marjinal verim %22 düzeyine iner; süreyi artırmak yerine yöntem verimini yükseltmek daha yüksek getiri sağlar.`
     );
   }
   if (input.studyMethod === 'passive') {
     warnings.push(
-      'Pasif okuma/özet yöntemiyle çalışılan sürenin yaklaşık %48’i uzun vadeli sınav belleğine aktarılamıyor (Dunlosky et al., 2013).'
+      'Pasif okuma/özet yönteminde uzun vadeli kalıcılık aktif geri çağırmanın yaklaşık %65’i düzeyindedir (Dunlosky et al., 2013).'
     );
   }
   if (input.isBrokenOBP) {
     warnings.push(
-      'Kırık OBP devrede: Diploma puanı katsayısı 0,12 yerine 0,06 olarak uygulandı (sıralamada ciddi dezavantaj).'
+      'Kırık OBP aktif: Diploma puanı katsayısı 0,12 yerine 0,06 olarak uygulandı.'
     );
   }
 
-  let feasibility: FeasibilityStatus = 'realistic';
-  let feasibilityLabel = 'Gerçekçi';
+  let feasibility: FeasibilityStatus = 'sufficient';
+  let feasibilityLabel = 'Yeterli Pay';
   let verdictSummary =
-    'Mevcut tempo, uyku ve yöntemle hedefiniz en az %15 emniyet payıyla ulaşılabilir görünüyor.';
+    'Mevcut plan hedef netleri en az %15 tampon payıyla karşılıyor; temel varsayımlardaki küçük sapmalara dayanıklı.';
 
   if (
-    dailyRawHours > 8.5 ||
-    sleepHours < 6.0 ||
-    (studyDaysPerWeek === 7 && dailyRawHours >= 6)
+    dailyRawHours > 9.5 ||
+    sleepHours < 5.5 ||
+    (studyDaysPerWeek === 7 && dailyRawHours >= 7.5)
   ) {
-    feasibility = 'burnout';
-    feasibilityLabel = 'Tükenmişlik Riski';
+    feasibility = 'overload';
+    feasibilityLabel = 'Aşırı Yük';
     verdictSummary =
-      'Bu program fiziksel ve bilişsel sınırları aşıyor. Kağıt üzerinde iyi görünse de birkaç hafta içinde kopma veya ciddi performans düşüşü beklenir.';
+      'Günlük süre veya uyku sınırı sürdürülebilir aralığın dışında. Uzun vadede tempo kaybı ve verim düşüşü olasılığı yüksektir.';
   } else if (coverageRatio < 0.85) {
-    feasibility = 'unrealistic';
-    feasibilityLabel = 'Gerçekçi Değil';
+    feasibility = 'insufficient';
+    feasibilityLabel = 'Süre Açığı';
     verdictSummary =
       scoreShortfall > 0
-        ? `Bu tempoyla hedef yerine yaklaşık ${projectedScore.placementScore
+        ? `Merkezi tahmin ${projectedScore.placementScore
             .toFixed(1)
-            .replace('.', ',')} puan (−${scoreShortfall
+            .replace('.', ',')} puan (hedeften −${scoreShortfall
             .toFixed(1)
-            .replace('.', ',')} açık) daha gerçekçi. Ya hedef netleri düşürün ya da süreyi/yöntemi düzeltin.`
-        : 'Mevcut etkin süre hedef net açığını kapatmak için yetersiz.';
+            .replace('.', ',')} puan). Alt–üst hız aralığı ${slowerScore
+            .toFixed(0)}–${fasterScore.toFixed(0)} bandındadır.`
+        : 'Mevcut etkin süre hedef net açığını karşılamıyor.';
   } else if (
     coverageRatio < 1.15 ||
-    dailyRawHours > 6.5 ||
-    sleepHours < 7.0 ||
+    sleepHours < 6.5 ||
     input.studyMethod === 'passive'
   ) {
-    feasibility = 'borderline';
-    feasibilityLabel = 'Sınırda / Riskli';
+    feasibility = 'tight';
+    feasibilityLabel = 'Dengeli / Sınırda';
     verdictSummary =
-      'Hedef teknik olarak mümkün ama hata payı bırakmıyor. Planlama yanılgısına (Buehler et al., 1994) karşı fire ve uyku disiplinini sıkı tutmalısınız.';
+      'Hesaplanan kapasite hedefle büyük ölçüde örtüşüyor; alt–üst hız bandındaki fark belirleyici olacak.';
   }
 
   const spacing = calculateOptimalSpacing(daysUntilExam);
@@ -740,16 +835,23 @@ export function buildSimulationReport(input: SimulationInput): SimulationReport 
     currentScore,
     targetScore,
     projectedScore,
+    sensitivity: {
+      slowerScore,
+      centralScore: projectedScore.placementScore,
+      fasterScore,
+    },
     scoreShortfall,
+    scoreSurplus,
     effectiveDailyHours,
     dailyEfficiencyRatio,
     sleepFactor,
     strategyMultiplier,
+    baselinePaceMultiplier,
     restDayPenaltyFactor,
     frictionRate,
     netEffectiveDailyHours,
     totalRawHoursRemaining: rawHoursRemaining,
-    totalEffectiveHoursRemaining: afterMockExamReserveHours,
+    totalEffectiveHoursRemaining: afterFrictionHours,
     totalEffectiveHoursNeeded,
     coverageRatio,
     feasibility,
@@ -762,8 +864,6 @@ export function buildSimulationReport(input: SimulationInput): SimulationReport 
       afterMethodHours,
       afterRestPenaltyHours,
       afterFrictionHours,
-      afterMockExamReserveHours,
-      mockExamReservedHours,
       frictionRate,
       restDayPenaltyFactor,
     },
@@ -835,11 +935,12 @@ export function exportReportToJSON(
     {
       generatedAt: new Date().toISOString(),
       disclaimer:
-        'Tahmini YKS puanı ÖSYM standart sapma normalizasyonu, planlama fire payı ve deneme rezervi nedeniyle muhafazakar bir aralık sunar.',
+        'Tahmini YKS puanı ÖSYM yıllık standart sapma belirsizliği ve ±%20 öğrenme hızı duyarlılık bandıyla birlikte sunulur. Zamanlı denemeler aktif test payının içindedir, ayrıca düşülmez.',
       input,
       summary: {
         currentPlacementScore: report.currentScore.placementScore,
         projectedPlacementScore: report.projectedScore.placementScore,
+        sensitivityRange: report.sensitivity,
         targetPlacementScore: report.targetScore.placementScore,
         scoreShortfall: report.scoreShortfall,
         coveragePercent: Math.round(report.coverageRatio * 100),

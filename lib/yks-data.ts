@@ -2,6 +2,8 @@ export type TrackId = 'SAY' | 'EA' | 'SOZ' | 'DIL';
 
 export type StudyMethod = 'passive' | 'interleaved' | 'active_spaced';
 
+export type BaselinePace = 'foundation' | 'standard' | 'review';
+
 export type SubjectKey =
   | 'tyt_tr'
   | 'tyt_mat'
@@ -44,7 +46,7 @@ export const SUBJECT_DEFINITIONS: Record<SubjectKey, SubjectDefinition> = {
     exam: 'TYT',
     maxQuestions: 40,
     cognitiveLoad: 'medium',
-    baseHoursPerNet: 8.0,
+    baseHoursPerNet: 6.0,
     weightShare: { SAY: 0.132, EA: 0.132, SOZ: 0.132, DIL: 0.132 },
   },
   tyt_mat: {
@@ -54,7 +56,7 @@ export const SUBJECT_DEFINITIONS: Record<SubjectKey, SubjectDefinition> = {
     exam: 'TYT',
     maxQuestions: 40,
     cognitiveLoad: 'high',
-    baseHoursPerNet: 11.5,
+    baseHoursPerNet: 8.5,
     weightShare: { SAY: 0.132, EA: 0.132, SOZ: 0.132, DIL: 0.132 },
   },
   tyt_sos: {
@@ -64,7 +66,7 @@ export const SUBJECT_DEFINITIONS: Record<SubjectKey, SubjectDefinition> = {
     exam: 'TYT',
     maxQuestions: 20,
     cognitiveLoad: 'medium',
-    baseHoursPerNet: 5.5,
+    baseHoursPerNet: 4.0,
     weightShare: { SAY: 0.068, EA: 0.068, SOZ: 0.068, DIL: 0.068 },
   },
   tyt_fen: {
@@ -74,7 +76,7 @@ export const SUBJECT_DEFINITIONS: Record<SubjectKey, SubjectDefinition> = {
     exam: 'TYT',
     maxQuestions: 20,
     cognitiveLoad: 'high',
-    baseHoursPerNet: 7.0,
+    baseHoursPerNet: 5.0,
     weightShare: { SAY: 0.068, EA: 0.068, SOZ: 0.068, DIL: 0.068 },
   },
   ayt_mat: {
@@ -84,7 +86,7 @@ export const SUBJECT_DEFINITIONS: Record<SubjectKey, SubjectDefinition> = {
     exam: 'AYT',
     maxQuestions: 40,
     cognitiveLoad: 'high',
-    baseHoursPerNet: 14.5,
+    baseHoursPerNet: 11.0,
     weightShare: { SAY: 0.3, EA: 0.3, SOZ: 0, DIL: 0 },
   },
   ayt_fen: {
@@ -94,7 +96,7 @@ export const SUBJECT_DEFINITIONS: Record<SubjectKey, SubjectDefinition> = {
     exam: 'AYT',
     maxQuestions: 40,
     cognitiveLoad: 'high',
-    baseHoursPerNet: 13.0,
+    baseHoursPerNet: 10.0,
     weightShare: { SAY: 0.3, EA: 0, SOZ: 0, DIL: 0 },
   },
   ayt_edsos1: {
@@ -104,7 +106,7 @@ export const SUBJECT_DEFINITIONS: Record<SubjectKey, SubjectDefinition> = {
     exam: 'AYT',
     maxQuestions: 40,
     cognitiveLoad: 'medium',
-    baseHoursPerNet: 8.5,
+    baseHoursPerNet: 6.0,
     weightShare: { SAY: 0, EA: 0.3, SOZ: 0.2, DIL: 0 },
   },
   ayt_sos2: {
@@ -114,7 +116,7 @@ export const SUBJECT_DEFINITIONS: Record<SubjectKey, SubjectDefinition> = {
     exam: 'AYT',
     maxQuestions: 40,
     cognitiveLoad: 'medium',
-    baseHoursPerNet: 8.0,
+    baseHoursPerNet: 5.5,
     weightShare: { SAY: 0, EA: 0, SOZ: 0.4, DIL: 0 },
   },
   ydt: {
@@ -124,7 +126,7 @@ export const SUBJECT_DEFINITIONS: Record<SubjectKey, SubjectDefinition> = {
     exam: 'YDT',
     maxQuestions: 80,
     cognitiveLoad: 'medium',
-    baseHoursPerNet: 5.5,
+    baseHoursPerNet: 4.0,
     weightShare: { SAY: 0, EA: 0, SOZ: 0, DIL: 0.6 },
   },
 };
@@ -203,15 +205,47 @@ export interface StudyMethodMeta {
   };
 }
 
+export interface BaselinePaceMeta {
+  id: BaselinePace;
+  label: string;
+  shortLabel: string;
+  multiplier: number;
+  summary: string;
+}
+
+export const BASELINE_PACES: Record<BaselinePace, BaselinePaceMeta> = {
+  foundation: {
+    id: 'foundation',
+    label: 'Temelden Öğrenme',
+    shortLabel: 'Temelden',
+    multiplier: 0.8,
+    summary: 'Konuların çoğu ilk kez öğreniliyor; sıfırdan kavrama ve temel kurma daha fazla zaman gerektirir.',
+  },
+  standard: {
+    id: 'standard',
+    label: 'Standart Tempo',
+    shortLabel: 'Standart',
+    multiplier: 1.0,
+    summary: 'Lise müfredatına genel aşinalık var; karma soru ve konu tamamlama dengeli ilerler.',
+  },
+  review: {
+    id: 'review',
+    label: 'Tekrar ve Hızlandırma',
+    shortLabel: 'Altyapı Var',
+    multiplier: 1.25,
+    summary: 'Konular daha önce görüldü; yeniden öğrenme ve deneme pratiği sıfırdan öğrenmeye kıyasla belirgin şekilde hızlıdır.',
+  },
+};
+
 export const STUDY_METHODS: Record<StudyMethod, StudyMethodMeta> = {
   passive: {
     id: 'passive',
     label: 'Pasif Okuma ve Özet',
     shortLabel: 'Pasif Tekrar',
-    retentionMultiplier: 0.52,
+    retentionMultiplier: 0.65,
     summary:
-      'Sadece konu dinleme, altı çizili okuma ve özet çıkarma. Kısa vadede aşinalık hissi verir ancak sınav kalıcılığının neredeyse yarısı unutulur.',
-    evidenceTag: 'Dunlosky et al., 2013 (%48 kayıp riski)',
+      'Sadece konu dinleme, altı çizili okuma ve özet çıkarma. Gecikmeli test araştırmalarında aktif geri çağırmaya kıyasla yaklaşık %35 daha düşük uzun vadeli kalıcılık sağlar.',
+    evidenceTag: 'Dunlosky et al., 2013 (~%65 göreli verim)',
     split: {
       learning: 0.65,
       activeTest: 0.15,
@@ -223,10 +257,10 @@ export const STUDY_METHODS: Record<StudyMethod, StudyMethodMeta> = {
     id: 'interleaved',
     label: 'Karma Soru ve Dengeli Tekrar',
     shortLabel: 'Karma Çalışma',
-    retentionMultiplier: 0.78,
+    retentionMultiplier: 0.85,
     summary:
-      'Konu sonrası farklı alt başlıkları karıştırarak çözme ve düzenli deneme. Strateji seçimini geliştirir ancak aktif geri çağırma kadar tam verimli değildir.',
-    evidenceTag: 'Rohrer & Taylor, 2007 (Taban verimin %78’i)',
+      'Konu sonrası farklı alt başlıkları karıştırarak çözme ve düzenli deneme. Strateji seçimini güçlendirir; tam aktif-aralıklı düzene oldukça yakındır.',
+    evidenceTag: 'Rohrer & Taylor, 2007 (~%85 göreli verim)',
     split: {
       learning: 0.35,
       activeTest: 0.25,
@@ -240,8 +274,8 @@ export const STUDY_METHODS: Record<StudyMethod, StudyMethodMeta> = {
     shortLabel: 'Aktif + Aralıklı',
     retentionMultiplier: 1.0,
     summary:
-      'Ekstra saat kazandırmaz; aksine tam verim için gereken asgari bilimsel standarttır. Pasif çalışmaya kıyasla unutma kaybını önler.',
-    evidenceTag: 'Roediger & Karpicke, 2006; Cepeda et al., 2008 (Taban: ×1,00)',
+      'Referans bilimsel standart (×1,00). Yapay bonus saat eklemez; zamanlı deneme ve hata analizi bu bütçenin içinde aktif test olarak yer alır.',
+    evidenceTag: 'Roediger & Karpicke, 2006; Cepeda et al., 2008 (Referans: ×1,00)',
     split: {
       learning: 0.2,
       activeTest: 0.35,
@@ -300,11 +334,11 @@ export const SITE_CRITIQUE_ROWS: CritiqueRow[] = [
     citation: 'Cepeda et al. (2006, 2008)',
   },
   {
-    area: 'Uyku, mola, planlama yanılgısı ve belirsizlik',
+    area: 'Uyku, sapma payı ve belirsizlik',
     originalIssue:
-      'Öğrencilerin planlarını %100 uygulayacağı varsayılır; uyku kesintisi, deneme/hata analizi yükü ve yıllık standart sapma farkları gizlenir.',
+      'Öğrencilerin planlarını %100 uygulayacağı varsayılır; uyku kesintisi, başlangıç altyapı farkı ve yıllık standart sapma aralıkları gizlenir.',
     yksFix:
-      'Gerçek hayat fire payı (varsayılan %22), deneme/analiz payı (%20), uyku pekiştirme cezası, tavan net zorluk artışı ve hedef yerine ulaşılabilir puan tahmini eklendi.',
+      'Ayarlanabilir planlama sapma payı (varsayılan %15, aralık %0–%40), uyku pekiştirme katsayısı, altyapı hızı ve ±%20 duyarlılık bandı eklendi. Deneme çözümü kayıp sayılmaz; aktif test payına dahildir.',
     citation: 'Buehler et al. (1994); Rasch & Born (2013); Albulescu et al. (2022)',
   },
 ];
@@ -416,9 +450,9 @@ export const ACADEMIC_CITATIONS: AcademicCitation[] = [
     year: 1994,
     title: 'Exploring the “planning fallacy”: Why people underestimate their task completion times.',
     journal: 'Journal of Personality and Social Psychology, 67(3), 366–381.',
-    roleInCalculator: 'Varsayılan %22 gerçek hayat fire payı ve katı gerçekçilik eşiği.',
+    roleInCalculator: 'Ayarlanabilir planlama sapma payı (varsayılan %15; %0–%40 arası serbest).',
     keyFinding:
-      'Tezlerini ortalama 33,9 günde bitireceğini öngören öğrencilerin gerçekte ortalama 55,5 güne ihtiyaç duyması (%64 sapma), iyimser planların sistematik olarak başarısız olduğunu gösterir.',
+      'Açık uçlu tez planlarında öğrencilerin öngördükleri 33,9 gün yerine 55,5 güne ihtiyaç duyması, sabit tarihli planlarda dahi ölçülü bir sapma payı bırakmanın gerçekçi olduğunu gösterir.',
   },
 ];
 

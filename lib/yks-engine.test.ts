@@ -11,6 +11,7 @@ import {
   calculateYKSScore,
   estimateHoursForNetGap,
   exportScheduleToCSV,
+  projectNetForAllocatedHours,
 } from './yks-engine';
 import { DEFAULT_CURRENT_NETS, DEFAULT_TARGET_NETS } from './yks-data';
 
@@ -66,32 +67,36 @@ test('calculateYKSScore enforces 0.5 threshold rule and caps max placement near 
   assert.equal(perfectSay.placementScore, 560);
 });
 
-test('calculateEffectiveDailyHours enforces strict diminishing returns', () => {
-  const h3 = calculateEffectiveDailyHours(3);
+test('calculateEffectiveDailyHours tapers smoothly without crushing 4-6h study days', () => {
+  const h4 = calculateEffectiveDailyHours(4);
   const h6 = calculateEffectiveDailyHours(6);
   const h10 = calculateEffectiveDailyHours(10);
-  assert.ok(h3 < 3);
-  assert.ok(h6 < 4.5, '6 raw hours should yield under 4.5 effective hours');
-  assert.ok(h10 - h6 < h6 - h3);
-  assert.ok(h10 - h6 < 0.7, 'marginal gain from 6->10h must be heavily compressed');
+  assert.ok(h4 >= 3.5 && h4 < 4, '4 raw hours should remain >87% effective');
+  assert.ok(h6 > 4.9 && h6 < 5.5, '6 raw hours should yield ~5.1 effective hours');
+  assert.ok(h10 - h6 < h6 - h4, 'diminishing returns must increase beyond 6h');
 });
 
-test('calculateSleepFactor penalizes anything below 7 hours sharply', () => {
+test('calculateSleepFactor is 1.0 in 7-9h healthy range and declines smoothly below 7h', () => {
+  assert.equal(calculateSleepFactor(7), 1.0);
   assert.equal(calculateSleepFactor(8), 1.0);
-  assert.ok(calculateSleepFactor(6.5) < 0.9);
-  assert.ok(calculateSleepFactor(5) <= 0.5);
+  assert.ok(calculateSleepFactor(6) >= 0.85 && calculateSleepFactor(6) <= 0.88);
+  assert.ok(calculateSleepFactor(5) >= 0.7 && calculateSleepFactor(5) <= 0.75);
 });
 
-test('calculateStrategyMultiplier caps best method at 1.00 (no phantom bonus hours)', () => {
+test('calculateStrategyMultiplier uses neutral peer-reviewed ratios capped at 1.00', () => {
   assert.equal(calculateStrategyMultiplier('active_spaced'), 1.0);
-  assert.ok(calculateStrategyMultiplier('interleaved') < 1.0);
-  assert.ok(calculateStrategyMultiplier('passive') < 0.6);
+  assert.equal(calculateStrategyMultiplier('interleaved'), 0.85);
+  assert.equal(calculateStrategyMultiplier('passive'), 0.65);
 });
 
-test('estimateHoursForNetGap charges asymptotic ceiling cost for final nets', () => {
+test('estimateHoursForNetGap and projectNetForAllocatedHours round-trip accurately', () => {
+  const needed = estimateHoursForNetGap(11, 14, 30, 40, 1.0);
+  const reached = projectNetForAllocatedHours(11, 14, 30, 40, needed, 1.0);
+  assert.ok(Math.abs(reached - 30) <= 0.15, `expected ~30, got ${reached}`);
+
   const lowJump = estimateHoursForNetGap(10, 5, 15, 40);
   const highJump = estimateHoursForNetGap(10, 29, 39, 40);
-  assert.ok(highJump > lowJump * 2.5, 'chasing top ceiling nets must cost far more than base nets');
+  assert.ok(highJump > lowJump * 1.8 && highJump < lowJump * 3.0);
 });
 
 test('calculateOptimalSpacing follows Cepeda 2008 temporal ridgeline scaling', () => {
@@ -104,14 +109,15 @@ test('calculateOptimalSpacing follows Cepeda 2008 temporal ridgeline scaling', (
   assert.ok(longPlan.optimalIntervalDays > shortPlan.optimalIntervalDays);
 });
 
-test('ambitious +68 net jump in 180 days at 5h/day is flagged unrealistic with real shortfall', () => {
+test('default SAY 180-day 5h/day scenario lands objectively balanced without extreme bias', () => {
   const report = buildSimulationReport({
     track: 'SAY',
     daysUntilExam: 180,
     studyDaysPerWeek: 6,
     dailyRawHours: 5,
     sleepHours: 7.5,
-    frictionRate: 0.22,
+    frictionRate: 0.15,
+    baselinePace: 'standard',
     diplomaGrade: 85,
     isBrokenOBP: false,
     studyMethod: 'active_spaced',
@@ -119,20 +125,61 @@ test('ambitious +68 net jump in 180 days at 5h/day is flagged unrealistic with r
     targetNets: DEFAULT_TARGET_NETS,
   });
 
-  assert.equal(report.feasibility, 'unrealistic');
-  assert.ok(report.scoreShortfall > 40);
-  assert.ok(report.projectedScore.placementScore < report.targetScore.placementScore);
-  assert.ok(report.deductions.afterMockExamReserveHours < report.deductions.rawHoursRemaining * 0.6);
+  assert.ok(report.coverageRatio >= 0.85 && report.coverageRatio <= 1.15);
+  assert.equal(report.feasibility, 'tight');
+  assert.ok(report.sensitivity.slowerScore <= report.sensitivity.centralScore);
+  assert.ok(report.sensitivity.centralScore <= report.sensitivity.fasterScore);
 });
 
-test('studying 7 days/week at high hours triggers burnout and fatigue penalty', () => {
-  const burnoutReport = buildSimulationReport({
+test('0% slippage and strong prior foundation clear target with sufficient buffer', () => {
+  const report = buildSimulationReport({
+    track: 'SAY',
+    daysUntilExam: 180,
+    studyDaysPerWeek: 6,
+    dailyRawHours: 5,
+    sleepHours: 7.5,
+    frictionRate: 0,
+    baselinePace: 'review',
+    diplomaGrade: 85,
+    isBrokenOBP: false,
+    studyMethod: 'active_spaced',
+    currentNets: DEFAULT_CURRENT_NETS,
+    targetNets: DEFAULT_TARGET_NETS,
+  });
+
+  assert.equal(report.feasibility, 'sufficient');
+  assert.ok(report.coverageRatio >= 1.15);
+  assert.equal(report.frictionRate, 0);
+});
+
+test('short timeline or passive method produces measurable insufficient status', () => {
+  const passiveReport = buildSimulationReport({
+    track: 'SAY',
+    daysUntilExam: 180,
+    studyDaysPerWeek: 6,
+    dailyRawHours: 5,
+    sleepHours: 7.5,
+    frictionRate: 0.15,
+    baselinePace: 'standard',
+    diplomaGrade: 85,
+    isBrokenOBP: false,
+    studyMethod: 'passive',
+    currentNets: DEFAULT_CURRENT_NETS,
+    targetNets: DEFAULT_TARGET_NETS,
+  });
+
+  assert.equal(passiveReport.feasibility, 'insufficient');
+  assert.ok(passiveReport.scoreShortfall > 20);
+});
+
+test('extreme 7 days/week at 8h/day triggers overload with modest 0.94 rest adjustment', () => {
+  const overloadReport = buildSimulationReport({
     track: 'EA',
     daysUntilExam: 180,
     studyDaysPerWeek: 7,
-    dailyRawHours: 7,
+    dailyRawHours: 8,
     sleepHours: 6.5,
-    frictionRate: 0.22,
+    frictionRate: 0.15,
     diplomaGrade: 82,
     isBrokenOBP: false,
     studyMethod: 'passive',
@@ -140,9 +187,9 @@ test('studying 7 days/week at high hours triggers burnout and fatigue penalty', 
     targetNets: DEFAULT_TARGET_NETS,
   });
 
-  assert.equal(burnoutReport.feasibility, 'burnout');
-  assert.equal(burnoutReport.restDayPenaltyFactor, 0.88);
-  assert.ok(burnoutReport.warnings.length >= 4);
+  assert.equal(overloadReport.feasibility, 'overload');
+  assert.equal(overloadReport.restDayPenaltyFactor, 0.94);
+  assert.ok(overloadReport.warnings.length >= 3);
 });
 
 test('exportScheduleToCSV produces properly formatted CSV output', () => {
