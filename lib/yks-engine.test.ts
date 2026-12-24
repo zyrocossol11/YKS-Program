@@ -12,8 +12,10 @@ import {
   estimateHoursForNetGap,
   exportScheduleToCSV,
   getPlacementScoreBounds,
+  getSessionNetTotals,
   projectNetForAllocatedHours,
   scaleNetsToPlacementScore,
+  scaleSessionNets,
 } from './yks-engine';
 import { DEFAULT_CURRENT_NETS, DEFAULT_TARGET_NETS } from './yks-data';
 
@@ -273,4 +275,32 @@ test('scaleNetsToPlacementScore round-trips across all tracks and preserves prof
   assert.equal(atMax.tyt_tr, 40);
   assert.equal(atMax.ayt_mat, 40);
   assert.equal(atMax.ayt_fen, 40);
+});
+
+test('getSessionNetTotals and scaleSessionNets scale TYT (/120) and AYT/YDT (/80) independently', () => {
+  const initialSay = getSessionNetTotals('SAY', DEFAULT_CURRENT_NETS);
+  assert.equal(initialSay.tytNet, 60);
+  assert.equal(initialSay.tytMax, 120);
+  assert.equal(initialSay.branchNet, 29);
+  assert.equal(initialSay.branchMax, 80);
+  assert.equal(initialSay.branchLabel, 'AYT');
+
+  // Scale only TYT -> AYT must stay untouched and sum must be exact (no ±0.01 drift)
+  const afterTyt = scaleSessionNets('SAY', 'tyt', 72.5, DEFAULT_CURRENT_NETS);
+  const totalsAfterTyt = getSessionNetTotals('SAY', afterTyt);
+  assert.equal(totalsAfterTyt.tytNet, 72.5);
+  assert.equal(totalsAfterTyt.branchNet, 29);
+
+  // Scale only AYT -> TYT must stay untouched
+  const afterAyt = scaleSessionNets('SAY', 'branch', 56, DEFAULT_CURRENT_NETS);
+  const totalsAfterAyt = getSessionNetTotals('SAY', afterAyt);
+  assert.equal(totalsAfterAyt.tytNet, 60);
+  assert.equal(totalsAfterAyt.branchNet, 56);
+
+  // DIL uses YDT label out of 80
+  const dilUpdated = scaleSessionNets('DIL', 'branch', 65, DEFAULT_CURRENT_NETS);
+  const dilTotals = getSessionNetTotals('DIL', dilUpdated);
+  assert.equal(dilTotals.branchLabel, 'YDT');
+  assert.equal(dilTotals.branchNet, 65);
+  assert.equal(dilTotals.branchMax, 80);
 });

@@ -23,7 +23,9 @@ import {
 import {
   buildSimulationReport,
   getPlacementScoreBounds,
+  getSessionNetTotals,
   scaleNetsToPlacementScore,
+  scaleSessionNets,
   type SimulationInput,
 } from '@/lib/yks-engine';
 import { SiteHeader } from './SiteHeader';
@@ -128,6 +130,7 @@ export function YksCalculatorApp() {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showNetEditor, setShowNetEditor] = useState(false);
   const [showBreakdown, setShowBreakdown] = useState(false);
+  const [entryMode, setEntryMode] = useState<'score' | 'net'>('score');
 
   const input = useMemo(() => parseStoredInput(rawStored), [rawStored]);
 
@@ -179,6 +182,20 @@ export function YksCalculatorApp() {
     }));
   };
 
+  const updateCurrentSessionNet = (session: 'tyt' | 'branch', desiredTotal: number) => {
+    persistInput((prev) => ({
+      ...prev,
+      currentNets: scaleSessionNets(prev.track, session, desiredTotal, prev.currentNets),
+    }));
+  };
+
+  const updateTargetSessionNet = (session: 'tyt' | 'branch', desiredTotal: number) => {
+    persistInput((prev) => ({
+      ...prev,
+      targetNets: scaleSessionNets(prev.track, session, desiredTotal, prev.targetNets),
+    }));
+  };
+
   const updateCurrentNet = (key: SubjectKey, value: number) => {
     persistInput((prev) => ({
       ...prev,
@@ -198,20 +215,22 @@ export function YksCalculatorApp() {
     () => getPlacementScoreBounds(input.diplomaGrade, input.isBrokenOBP),
     [input.diplomaGrade, input.isBrokenOBP]
   );
+  const currentSessions = useMemo(
+    () => getSessionNetTotals(input.track, input.currentNets),
+    [input.track, input.currentNets]
+  );
+  const targetSessions = useMemo(
+    () => getSessionNetTotals(input.track, input.targetNets),
+    [input.track, input.targetNets]
+  );
   const currentPlacementDisplay = report.currentScore.meetsThreshold
     ? Math.round(report.currentScore.placementScore * 10) / 10
     : scoreBounds.min;
   const targetPlacementDisplay = report.targetScore.meetsThreshold
     ? Math.round(report.targetScore.placementScore * 10) / 10
     : scoreBounds.min;
-  const currentTotalNet = TRACK_DEFINITIONS[input.track].subjects.reduce(
-    (sum, k) => sum + (input.currentNets[k] ?? 0),
-    0
-  );
-  const targetTotalNet = TRACK_DEFINITIONS[input.track].subjects.reduce(
-    (sum, k) => sum + (input.targetNets[k] ?? 0),
-    0
-  );
+  const currentTotalNet = currentSessions.tytNet + currentSessions.branchNet;
+  const targetTotalNet = targetSessions.tytNet + targetSessions.branchNet;
   const isTargetBelowCurrent =
     report.currentScore.meetsThreshold &&
     report.targetScore.meetsThreshold &&
@@ -236,8 +255,8 @@ export function YksCalculatorApp() {
               15 saniyede YKS çalışma ve puan tahmini
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-[#4b5563] text-pretty">
-              Puan türünü, mevcut ve hedef puanını, günlük süreni gir; gerisi ÖSYM
-              kuralları ve 15 akademik çalışmanın verileriyle anında hesaplansın.
+              Puan türünü, puanını veya TYT/AYT netini ve günlük süreni gir; gerisi
+              ÖSYM kuralları ve 15 akademik çalışmanın verileriyle anında hesaplansın.
             </p>
           </motion.div>
 
@@ -290,108 +309,237 @@ export function YksCalculatorApp() {
                 </div>
               </div>
 
-              {/* 2. Manual current and target placement scores */}
+              {/* 2. Manual current & target input — either placement score OR TYT/120 + AYT/80 nets */}
               <div className="mt-5">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-medium text-[#4b5563]">
-                    2. Mevcut ve hedef yerleştirme puanı
+                    2. Mevcut ve hedef ({entryMode === 'score' ? 'puan' : 'net'} — biri yeterli)
                   </span>
-                  <span className="font-mono text-[11px] tabular-nums text-[#6b7280]">
-                    Aralık: {scoreBounds.min.toFixed(0)}–{scoreBounds.max.toFixed(0)} (OBP dahil)
-                  </span>
-                </div>
-                <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="rounded-md border border-[#e4e7ec] bg-[#fafafa] p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <label
-                        htmlFor="current-score-input"
-                        className="text-xs font-medium text-[#374151]"
-                      >
-                        Mevcut puan
-                      </label>
-                      <NumericInput
-                        id="current-score-input"
-                        value={currentPlacementDisplay}
-                        min={scoreBounds.min}
-                        max={scoreBounds.max}
-                        step={0.1}
-                        allowDecimals
-                        ariaLabel="Mevcut yerleştirme puanı"
-                        onCommit={updateCurrentScore}
-                        className="w-24 rounded border border-[#d1d5db] bg-white px-2.5 py-1 text-right font-mono text-sm font-medium tabular-nums text-[#111827] focus:border-[#1e3a5f] focus:outline-none focus:ring-1 focus:ring-[#1e3a5f]"
-                      />
-                    </div>
-                    <input
-                      type="range"
-                      aria-label="Mevcut yerleştirme puanı kaydırıcısı"
-                      min={scoreBounds.min}
-                      max={scoreBounds.max}
-                      step={1}
-                      value={currentPlacementDisplay}
-                      onChange={(e) => updateCurrentScore(Number(e.target.value))}
-                      className="mt-2.5 w-full cursor-pointer"
-                    />
-                    <div className="mt-1 flex items-baseline justify-between text-[11px] text-[#6b7280]">
-                      <span className="font-mono tabular-nums">
-                        {report.currentScore.meetsThreshold
-                          ? `≈ ${currentTotalNet.toFixed(1).replace('.', ',')} net`
-                          : 'Baraj altı'}
-                      </span>
-                      <span className="font-mono tabular-nums">
-                        {report.currentScore.meetsThreshold
-                          ? `Ham ${report.currentScore.rawScore.toFixed(1).replace('.', ',')}`
-                          : 'En az 0,5 net'}
-                      </span>
-                    </div>
+                  <div
+                    className="inline-flex rounded-md bg-[#f4f5f7] p-0.5"
+                    role="group"
+                    aria-label="Giriş türü seçimi"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={entryMode === 'score'}
+                      onClick={() => setEntryMode('score')}
+                      className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        entryMode === 'score'
+                          ? 'bg-white text-[#111827] shadow-xs'
+                          : 'text-[#4b5563] hover:text-[#111827]'
+                      }`}
+                    >
+                      Puan ile
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={entryMode === 'net'}
+                      onClick={() => setEntryMode('net')}
+                      className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        entryMode === 'net'
+                          ? 'bg-white text-[#111827] shadow-xs'
+                          : 'text-[#4b5563] hover:text-[#111827]'
+                      }`}
+                    >
+                      Net ile
+                    </button>
                   </div>
+                </div>
 
-                  <div className="rounded-md border border-[#e4e7ec] bg-[#fafafa] p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <label
-                        htmlFor="target-score-input"
-                        className="text-xs font-medium text-[#374151]"
-                      >
-                        Hedef puan
-                      </label>
-                      <NumericInput
-                        id="target-score-input"
-                        value={targetPlacementDisplay}
+                {entryMode === 'score' ? (
+                  <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="rounded-md border border-[#e4e7ec] bg-[#fafafa] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="current-score-input"
+                          className="text-xs font-medium text-[#374151]"
+                        >
+                          Mevcut puan
+                        </label>
+                        <NumericInput
+                          id="current-score-input"
+                          value={currentPlacementDisplay}
+                          min={scoreBounds.min}
+                          max={scoreBounds.max}
+                          step={0.1}
+                          allowDecimals
+                          ariaLabel="Mevcut yerleştirme puanı"
+                          onCommit={updateCurrentScore}
+                          className="w-24 rounded border border-[#d1d5db] bg-white px-2.5 py-1 text-right font-mono text-sm font-medium tabular-nums text-[#111827] focus:border-[#1e3a5f] focus:outline-none focus:ring-1 focus:ring-[#1e3a5f]"
+                        />
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Mevcut yerleştirme puanı kaydırıcısı"
                         min={scoreBounds.min}
                         max={scoreBounds.max}
-                        step={0.1}
-                        allowDecimals
-                        ariaLabel="Hedef yerleştirme puanı"
-                        onCommit={updateTargetScore}
-                        className="w-24 rounded border border-[#d1d5db] bg-white px-2.5 py-1 text-right font-mono text-sm font-medium tabular-nums text-[#111827] focus:border-[#1e3a5f] focus:outline-none focus:ring-1 focus:ring-[#1e3a5f]"
+                        step={1}
+                        value={currentPlacementDisplay}
+                        onChange={(e) => updateCurrentScore(Number(e.target.value))}
+                        className="mt-2.5 w-full cursor-pointer"
                       />
+                      <div className="mt-1 flex items-baseline justify-between gap-2 text-[11px] text-[#6b7280]">
+                        <span className="font-mono tabular-nums">
+                          {report.currentScore.meetsThreshold
+                            ? `TYT ${currentSessions.tytNet.toFixed(0)} · ${currentSessions.branchLabel} ${currentSessions.branchNet.toFixed(0)}`
+                            : 'Baraj altı'}
+                        </span>
+                        <span className="font-mono tabular-nums">
+                          {scoreBounds.min.toFixed(0)}–{scoreBounds.max.toFixed(0)}
+                        </span>
+                      </div>
                     </div>
-                    <input
-                      type="range"
-                      aria-label="Hedef yerleştirme puanı kaydırıcısı"
-                      min={scoreBounds.min}
-                      max={scoreBounds.max}
-                      step={1}
-                      value={targetPlacementDisplay}
-                      onChange={(e) => updateTargetScore(Number(e.target.value))}
-                      className="mt-2.5 w-full cursor-pointer"
-                    />
-                    <div className="mt-1 flex items-baseline justify-between text-[11px] text-[#6b7280]">
-                      <span className="font-mono tabular-nums">
-                        {report.targetScore.meetsThreshold
-                          ? `≈ ${targetTotalNet.toFixed(1).replace('.', ',')} net`
-                          : 'Baraj altı'}
-                      </span>
-                      <span className="font-mono tabular-nums">
-                        {report.targetScore.meetsThreshold
-                          ? `Ham ${report.targetScore.rawScore.toFixed(1).replace('.', ',')}`
-                          : 'En az 0,5 net'}
-                      </span>
+
+                    <div className="rounded-md border border-[#e4e7ec] bg-[#fafafa] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="target-score-input"
+                          className="text-xs font-medium text-[#374151]"
+                        >
+                          Hedef puan
+                        </label>
+                        <NumericInput
+                          id="target-score-input"
+                          value={targetPlacementDisplay}
+                          min={scoreBounds.min}
+                          max={scoreBounds.max}
+                          step={0.1}
+                          allowDecimals
+                          ariaLabel="Hedef yerleştirme puanı"
+                          onCommit={updateTargetScore}
+                          className="w-24 rounded border border-[#d1d5db] bg-white px-2.5 py-1 text-right font-mono text-sm font-medium tabular-nums text-[#111827] focus:border-[#1e3a5f] focus:outline-none focus:ring-1 focus:ring-[#1e3a5f]"
+                        />
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Hedef yerleştirme puanı kaydırıcısı"
+                        min={scoreBounds.min}
+                        max={scoreBounds.max}
+                        step={1}
+                        value={targetPlacementDisplay}
+                        onChange={(e) => updateTargetScore(Number(e.target.value))}
+                        className="mt-2.5 w-full cursor-pointer"
+                      />
+                      <div className="mt-1 flex items-baseline justify-between gap-2 text-[11px] text-[#6b7280]">
+                        <span className="font-mono tabular-nums">
+                          {report.targetScore.meetsThreshold
+                            ? `TYT ${targetSessions.tytNet.toFixed(0)} · ${targetSessions.branchLabel} ${targetSessions.branchNet.toFixed(0)}`
+                            : 'Baraj altı'}
+                        </span>
+                        <span className="font-mono tabular-nums">
+                          {scoreBounds.min.toFixed(0)}–{scoreBounds.max.toFixed(0)}
+                        </span>
+                      </div>
                     </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="rounded-md border border-[#e4e7ec] bg-[#fafafa] p-3">
+                      <span className="block text-xs font-medium text-[#374151]">
+                        Mevcut net
+                      </span>
+                      <div className="mt-2 grid grid-cols-2 gap-2.5">
+                        <label className="block">
+                          <span className="block text-[11px] text-[#6b7280]">
+                            TYT (/120)
+                          </span>
+                          <NumericInput
+                            id="current-tyt-net-input"
+                            value={Math.round(currentSessions.tytNet * 100) / 100}
+                            min={0}
+                            max={120}
+                            step={0.25}
+                            allowDecimals
+                            ariaLabel="Mevcut TYT neti (120 üzerinden)"
+                            onCommit={(val) => updateCurrentSessionNet('tyt', val)}
+                            className="mt-1 w-full rounded border border-[#d1d5db] bg-white px-2.5 py-1.5 text-right font-mono text-sm font-medium tabular-nums text-[#111827] focus:border-[#1e3a5f] focus:outline-none focus:ring-1 focus:ring-[#1e3a5f]"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="block text-[11px] text-[#6b7280]">
+                            {currentSessions.branchLabel} (/80)
+                          </span>
+                          <NumericInput
+                            id="current-branch-net-input"
+                            value={Math.round(currentSessions.branchNet * 100) / 100}
+                            min={0}
+                            max={80}
+                            step={0.25}
+                            allowDecimals
+                            ariaLabel={`Mevcut ${currentSessions.branchLabel} neti (80 üzerinden)`}
+                            onCommit={(val) => updateCurrentSessionNet('branch', val)}
+                            className="mt-1 w-full rounded border border-[#d1d5db] bg-white px-2.5 py-1.5 text-right font-mono text-sm font-medium tabular-nums text-[#111827] focus:border-[#1e3a5f] focus:outline-none focus:ring-1 focus:ring-[#1e3a5f]"
+                          />
+                        </label>
+                      </div>
+                      <div className="mt-2 flex items-baseline justify-between gap-2 text-[11px] text-[#6b7280]">
+                        <span className="font-mono tabular-nums">
+                          {currentTotalNet.toFixed(1).replace('.', ',')} / 200
+                        </span>
+                        <span className="font-mono tabular-nums">
+                          {report.currentScore.meetsThreshold
+                            ? `≈ ${report.currentScore.placementScore.toFixed(1).replace('.', ',')} p`
+                            : 'Baraj altı'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="rounded-md border border-[#e4e7ec] bg-[#fafafa] p-3">
+                      <span className="block text-xs font-medium text-[#374151]">
+                        Hedef net
+                      </span>
+                      <div className="mt-2 grid grid-cols-2 gap-2.5">
+                        <label className="block">
+                          <span className="block text-[11px] text-[#6b7280]">
+                            TYT (/120)
+                          </span>
+                          <NumericInput
+                            id="target-tyt-net-input"
+                            value={Math.round(targetSessions.tytNet * 100) / 100}
+                            min={0}
+                            max={120}
+                            step={0.25}
+                            allowDecimals
+                            ariaLabel="Hedef TYT neti (120 üzerinden)"
+                            onCommit={(val) => updateTargetSessionNet('tyt', val)}
+                            className="mt-1 w-full rounded border border-[#d1d5db] bg-white px-2.5 py-1.5 text-right font-mono text-sm font-medium tabular-nums text-[#111827] focus:border-[#1e3a5f] focus:outline-none focus:ring-1 focus:ring-[#1e3a5f]"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="block text-[11px] text-[#6b7280]">
+                            {targetSessions.branchLabel} (/80)
+                          </span>
+                          <NumericInput
+                            id="target-branch-net-input"
+                            value={Math.round(targetSessions.branchNet * 100) / 100}
+                            min={0}
+                            max={80}
+                            step={0.25}
+                            allowDecimals
+                            ariaLabel={`Hedef ${targetSessions.branchLabel} neti (80 üzerinden)`}
+                            onCommit={(val) => updateTargetSessionNet('branch', val)}
+                            className="mt-1 w-full rounded border border-[#d1d5db] bg-white px-2.5 py-1.5 text-right font-mono text-sm font-medium tabular-nums text-[#111827] focus:border-[#1e3a5f] focus:outline-none focus:ring-1 focus:ring-[#1e3a5f]"
+                          />
+                        </label>
+                      </div>
+                      <div className="mt-2 flex items-baseline justify-between gap-2 text-[11px] text-[#6b7280]">
+                        <span className="font-mono tabular-nums">
+                          {targetTotalNet.toFixed(1).replace('.', ',')} / 200
+                        </span>
+                        <span className="font-mono tabular-nums">
+                          {report.targetScore.meetsThreshold
+                            ? `≈ ${report.targetScore.placementScore.toFixed(1).replace('.', ',')} p`
+                            : 'Baraj altı'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {isTargetBelowCurrent && (
                   <p className="mt-1.5 text-[11px] text-[#6b7280]">
-                    Hedef puan mevcut puanın altında; ek çalışma açığı 0 saat olarak
+                    Hedef mevcut seviyenin altında; ek çalışma açığı 0 saat olarak
                     hesaplanıyor.
                   </p>
                 )}

@@ -261,6 +261,150 @@ export function getPlacementScoreBounds(
   };
 }
 
+const TYT_SUBJECT_KEYS: SubjectKey[] = ['tyt_tr', 'tyt_mat', 'tyt_sos', 'tyt_fen'];
+
+function scaleSubjectGroupToWeightedRatio(
+  keys: SubjectKey[],
+  track: TrackId,
+  targetWeightedRatio: number,
+  referenceNets: Record<SubjectKey, number>
+): Record<SubjectKey, number> {
+  const safeRatio = clamp(targetWeightedRatio, 0, 1);
+  const maxGroupWeight = keys.reduce(
+    (sum, k) => sum + SUBJECT_DEFINITIONS[k].weightShare[track],
+    0
+  );
+  const refWeightedRatio =
+    maxGroupWeight > 0
+      ? keys.reduce((sum, k) => {
+          const def = SUBJECT_DEFINITIONS[k];
+          const safeNet = clamp(referenceNets[k] ?? 0, 0, def.maxQuestions);
+          return sum + (safeNet / def.maxQuestions) * def.weightShare[track];
+        }, 0) / maxGroupWeight
+      : 0;
+
+  const next: Record<SubjectKey, number> = { ...referenceNets };
+  for (const key of keys) {
+    const def = SUBJECT_DEFINITIONS[key];
+    const refNet = clamp(referenceNets[key] ?? 0, 0, def.maxQuestions);
+    let scaledNet: number;
+
+    if (safeRatio <= 0) {
+      scaledNet = 0;
+    } else if (safeRatio >= 1) {
+      scaledNet = def.maxQuestions;
+    } else if (refWeightedRatio <= 0.001 || refWeightedRatio >= 0.999) {
+      scaledNet = def.maxQuestions * safeRatio;
+    } else if (safeRatio <= refWeightedRatio) {
+      scaledNet = refNet * (safeRatio / refWeightedRatio);
+    } else {
+      const progress = (safeRatio - refWeightedRatio) / (1 - refWeightedRatio);
+      scaledNet = refNet + (def.maxQuestions - refNet) * progress;
+    }
+
+    next[key] = round2(clamp(scaledNet, 0, def.maxQuestions));
+  }
+  return next;
+}
+
+/**
+ * Returns aggregated TYT (out of 120) and AYT/YDT (out of 80) session nets for a track.
+ */
+export function getSessionNetTotals(
+  track: TrackId,
+  nets: Record<SubjectKey, number>
+): {
+  tytNet: number;
+  tytMax: number;
+  branchNet: number;
+  branchMax: number;
+  branchLabel: 'AYT' | 'YDT';
+} {
+  const trackDef = TRACK_DEFINITIONS[track];
+  const branchKeys = trackDef.subjects.filter((k) => !TYT_SUBJECT_KEYS.includes(k));
+  const tytNet = round2(
+    TYT_SUBJECT_KEYS.reduce((sum, k) => {
+      const def = SUBJECT_DEFINITIONS[k];
+      return sum + clamp(nets[k] ?? 0, 0, def.maxQuestions);
+    }, 0)
+  );
+  const branchNet = round2(
+    branchKeys.reduce((sum, k) => {
+      const def = SUBJECT_DEFINITIONS[k];
+      return sum + clamp(nets[k] ?? 0, 0, def.maxQuestions);
+    }, 0)
+  );
+  return {
+    tytNet,
+    tytMax: 120,
+    branchNet,
+    branchMax: 80,
+    branchLabel: track === 'DIL' ? 'YDT' : 'AYT',
+  };
+}
+
+/**
+ * Scales either TYT (out of 120) or AYT/YDT (out of 80) subjects monotonically to match
+ * a manually entered session net total, preserving the relative shape of referenceNets
+ * without modifying the other exam session.
+ */
+export function scaleSessionNets(
+  track: TrackId,
+  session: 'tyt' | 'branch',
+  desiredTotal: number,
+  referenceNets: Record<SubjectKey, number>
+): Record<SubjectKey, number> {
+  const trackDef = TRACK_DEFINITIONS[track];
+  const keys =
+    session === 'tyt'
+      ? TYT_SUBJECT_KEYS
+      : trackDef.subjects.filter((k) => !TYT_SUBJECT_KEYS.includes(k));
+  const sessionMax = keys.reduce((s, k) => s + SUBJECT_DEFINITIONS[k].maxQuestions, 0);
+  const safeDesired = clamp(desiredTotal, 0, sessionMax);
+
+  const refSum = keys.reduce((s, k) => {
+    const def = SUBJECT_DEFINITIONS[k];
+    return s + clamp(referenceNets[k] ?? 0, 0, def.maxQuestions);
+  }, 0);
+
+  const next: Record<SubjectKey, number> = { ...referenceNets };
+  for (const key of keys) {
+    const def = SUBJECT_DEFINITIONS[key];
+    const refNet = clamp(referenceNets[key] ?? 0, 0, def.maxQuestions);
+    let scaledNet: number;
+
+    if (safeDesired <= 0) {
+      scaledNet = 0;
+    } else if (safeDesired >= sessionMax) {
+      scaledNet = def.maxQuestions;
+    } else if (refSum <= 0.001 || refSum >= sessionMax - 0.001) {
+      scaledNet = safeDesired * (def.maxQuestions / sessionMax);
+    } else if (safeDesired <= refSum) {
+      scaledNet = refNet * (safeDesired / refSum);
+    } else {
+      const progress = (safeDesired - refSum) / (sessionMax - refSum);
+      scaledNet = refNet + (def.maxQuestions - refNet) * progress;
+    }
+
+    next[key] = round2(clamp(scaledNet, 0, def.maxQuestions));
+  }
+
+  // Eliminate tiny ±0.01 sum drift caused by rounding each subject independently
+  const roundedSum = round2(keys.reduce((s, k) => s + next[k], 0));
+  const residual = round2(safeDesired - roundedSum);
+  if (residual !== 0) {
+    const adjustableKey = keys.find((k) => {
+      const candidate = round2(next[k] + residual);
+      return candidate >= 0 && candidate <= SUBJECT_DEFINITIONS[k].maxQuestions;
+    });
+    if (adjustableKey) {
+      next[adjustableKey] = round2(next[adjustableKey] + residual);
+    }
+  }
+
+  return next;
+}
+
 /**
  * Maps a manually entered YKS placement score back to consistent subject nets for a track.
  * Preserves the relative shape of referenceNets via monotonic piecewise scaling toward 0 or maxQuestions
@@ -279,45 +423,12 @@ export function scaleNetsToPlacementScore(
   const desiredRawTestPoints = clamp(clampedPlacement - bounds.obpContribution - 100, 0, 400);
   const targetRatio = desiredRawTestPoints / 400;
 
-  const maxTrackWeight = trackDef.subjects.reduce(
-    (sum, k) => sum + SUBJECT_DEFINITIONS[k].weightShare[track],
-    0
+  return scaleSubjectGroupToWeightedRatio(
+    trackDef.subjects,
+    track,
+    targetRatio,
+    referenceNets
   );
-
-  const refWeightedRatio =
-    maxTrackWeight > 0
-      ? trackDef.subjects.reduce((sum, k) => {
-          const def = SUBJECT_DEFINITIONS[k];
-          const safeNet = clamp(referenceNets[k] ?? 0, 0, def.maxQuestions);
-          return sum + (safeNet / def.maxQuestions) * def.weightShare[track];
-        }, 0) / maxTrackWeight
-      : 0;
-
-  const next: Record<SubjectKey, number> = { ...referenceNets };
-
-  for (const key of trackDef.subjects) {
-    const def = SUBJECT_DEFINITIONS[key];
-    const refNet = clamp(referenceNets[key] ?? 0, 0, def.maxQuestions);
-    let scaledNet: number;
-
-    if (targetRatio <= 0) {
-      scaledNet = 0;
-    } else if (targetRatio >= 1) {
-      scaledNet = def.maxQuestions;
-    } else if (refWeightedRatio <= 0.001 || refWeightedRatio >= 0.999) {
-      // Flat fallback when reference profile is completely empty or maxed out
-      scaledNet = def.maxQuestions * targetRatio;
-    } else if (targetRatio <= refWeightedRatio) {
-      scaledNet = refNet * (targetRatio / refWeightedRatio);
-    } else {
-      const progress = (targetRatio - refWeightedRatio) / (1 - refWeightedRatio);
-      scaledNet = refNet + (def.maxQuestions - refNet) * progress;
-    }
-
-    next[key] = round2(clamp(scaledNet, 0, def.maxQuestions));
-  }
-
-  return next;
 }
 
 /**
