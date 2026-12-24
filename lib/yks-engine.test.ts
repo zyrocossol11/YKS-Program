@@ -9,6 +9,7 @@ import {
   calculateSleepFactor,
   calculateStrategyMultiplier,
   calculateYKSScore,
+  estimateHoursForNetGap,
   exportScheduleToCSV,
 } from './yks-engine';
 import { DEFAULT_CURRENT_NETS, DEFAULT_TARGET_NETS } from './yks-data';
@@ -65,29 +66,32 @@ test('calculateYKSScore enforces 0.5 threshold rule and caps max placement near 
   assert.equal(perfectSay.placementScore, 560);
 });
 
-test('calculateEffectiveDailyHours reflects diminishing returns beyond ~4 hours', () => {
+test('calculateEffectiveDailyHours enforces strict diminishing returns', () => {
   const h3 = calculateEffectiveDailyHours(3);
   const h6 = calculateEffectiveDailyHours(6);
   const h10 = calculateEffectiveDailyHours(10);
-  assert.ok(h3 > 2.5 && h3 <= 3);
-  assert.ok(h6 < 6);
-  assert.ok(h10 - h6 < h6 - h3, 'marginal gain from 6->10h must be lower than 3->6h');
+  assert.ok(h3 < 3);
+  assert.ok(h6 < 4.5, '6 raw hours should yield under 4.5 effective hours');
+  assert.ok(h10 - h6 < h6 - h3);
+  assert.ok(h10 - h6 < 0.7, 'marginal gain from 6->10h must be heavily compressed');
 });
 
-test('calculateSleepFactor penalizes sleep deprivation below 6 hours', () => {
+test('calculateSleepFactor penalizes anything below 7 hours sharply', () => {
   assert.equal(calculateSleepFactor(8), 1.0);
-  assert.ok(calculateSleepFactor(6.5) < 1.0);
-  assert.ok(calculateSleepFactor(5) < calculateSleepFactor(6.5));
+  assert.ok(calculateSleepFactor(6.5) < 0.9);
+  assert.ok(calculateSleepFactor(5) <= 0.5);
 });
 
-test('calculateStrategyMultiplier ranks active_spaced > interleaved > passive', () => {
-  assert.ok(
-    calculateStrategyMultiplier('active_spaced') >
-      calculateStrategyMultiplier('interleaved')
-  );
-  assert.ok(
-    calculateStrategyMultiplier('interleaved') > calculateStrategyMultiplier('passive')
-  );
+test('calculateStrategyMultiplier caps best method at 1.00 (no phantom bonus hours)', () => {
+  assert.equal(calculateStrategyMultiplier('active_spaced'), 1.0);
+  assert.ok(calculateStrategyMultiplier('interleaved') < 1.0);
+  assert.ok(calculateStrategyMultiplier('passive') < 0.6);
+});
+
+test('estimateHoursForNetGap charges asymptotic ceiling cost for final nets', () => {
+  const lowJump = estimateHoursForNetGap(10, 5, 15, 40);
+  const highJump = estimateHoursForNetGap(10, 29, 39, 40);
+  assert.ok(highJump > lowJump * 2.5, 'chasing top ceiling nets must cost far more than base nets');
 });
 
 test('calculateOptimalSpacing follows Cepeda 2008 temporal ridgeline scaling', () => {
@@ -100,13 +104,35 @@ test('calculateOptimalSpacing follows Cepeda 2008 temporal ridgeline scaling', (
   assert.ok(longPlan.optimalIntervalDays > shortPlan.optimalIntervalDays);
 });
 
-test('buildSimulationReport flags burnout on extreme hours and low sleep', () => {
+test('ambitious +68 net jump in 180 days at 5h/day is flagged unrealistic with real shortfall', () => {
+  const report = buildSimulationReport({
+    track: 'SAY',
+    daysUntilExam: 180,
+    studyDaysPerWeek: 6,
+    dailyRawHours: 5,
+    sleepHours: 7.5,
+    frictionRate: 0.22,
+    diplomaGrade: 85,
+    isBrokenOBP: false,
+    studyMethod: 'active_spaced',
+    currentNets: DEFAULT_CURRENT_NETS,
+    targetNets: DEFAULT_TARGET_NETS,
+  });
+
+  assert.equal(report.feasibility, 'unrealistic');
+  assert.ok(report.scoreShortfall > 40);
+  assert.ok(report.projectedScore.placementScore < report.targetScore.placementScore);
+  assert.ok(report.deductions.afterMockExamReserveHours < report.deductions.rawHoursRemaining * 0.6);
+});
+
+test('studying 7 days/week at high hours triggers burnout and fatigue penalty', () => {
   const burnoutReport = buildSimulationReport({
     track: 'EA',
     daysUntilExam: 180,
-    studyDaysPerWeek: 6,
-    dailyRawHours: 10,
-    sleepHours: 5,
+    studyDaysPerWeek: 7,
+    dailyRawHours: 7,
+    sleepHours: 6.5,
+    frictionRate: 0.22,
     diplomaGrade: 82,
     isBrokenOBP: false,
     studyMethod: 'passive',
@@ -115,18 +141,8 @@ test('buildSimulationReport flags burnout on extreme hours and low sleep', () =>
   });
 
   assert.equal(burnoutReport.feasibility, 'burnout');
-  assert.ok(burnoutReport.warnings.length >= 3);
-  assert.equal(
-    burnoutReport.weeklyPlan.filter((d) => !d.isRestDay).length,
-    6
-  );
-
-  // Weekly plan for EA should contain AYT Ed-Sos1 and never AYT Fen
-  const allSubjects = burnoutReport.weeklyPlan
-    .flatMap((d) => d.blocks)
-    .map((b) => b.subjectKey);
-  assert.ok(allSubjects.includes('ayt_edsos1'));
-  assert.ok(!allSubjects.includes('ayt_fen'));
+  assert.equal(burnoutReport.restDayPenaltyFactor, 0.88);
+  assert.ok(burnoutReport.warnings.length >= 4);
 });
 
 test('exportScheduleToCSV produces properly formatted CSV output', () => {

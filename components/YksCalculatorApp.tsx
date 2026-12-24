@@ -28,6 +28,7 @@ const DEFAULT_INPUT: SimulationInput = {
   studyDaysPerWeek: 6,
   dailyRawHours: 5,
   sleepHours: 7.5,
+  frictionRate: 0.22,
   diplomaGrade: 85,
   isBrokenOBP: false,
   studyMethod: 'active_spaced',
@@ -51,6 +52,10 @@ function parseStoredInput(raw: string | null): SimulationInput {
       studyDaysPerWeek: Number(parsed.studyDaysPerWeek) || DEFAULT_INPUT.studyDaysPerWeek,
       dailyRawHours: Number(parsed.dailyRawHours) || DEFAULT_INPUT.dailyRawHours,
       sleepHours: Number(parsed.sleepHours) || DEFAULT_INPUT.sleepHours,
+      frictionRate:
+        typeof parsed.frictionRate === 'number'
+          ? Math.min(0.35, Math.max(0.1, parsed.frictionRate))
+          : DEFAULT_INPUT.frictionRate,
       diplomaGrade: Number(parsed.diplomaGrade) || DEFAULT_INPUT.diplomaGrade,
       isBrokenOBP: Boolean(parsed.isBrokenOBP),
       studyMethod: parsed.studyMethod,
@@ -336,6 +341,38 @@ export function YksCalculatorApp() {
                     className="mt-2 w-full cursor-pointer"
                   />
                 </div>
+
+                <div className="sm:col-span-2 pt-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <label
+                      htmlFor="friction-input"
+                      className="text-xs font-medium text-[#4b5563]"
+                    >
+                      Gerçek hayat fire payı (Planlama yanılgısı — Buehler et al., 1994)
+                    </label>
+                    <span className="font-mono text-sm font-medium tabular-nums text-[#111827]">
+                      %{Math.round((input.frictionRate ?? 0.22) * 100)}
+                    </span>
+                  </div>
+                  <input
+                    id="friction-input"
+                    type="range"
+                    min={10}
+                    max={35}
+                    step={1}
+                    value={Math.round((input.frictionRate ?? 0.22) * 100)}
+                    onChange={(e) =>
+                      persistInput((prev) => ({
+                        ...prev,
+                        frictionRate: Number(e.target.value) / 100,
+                      }))
+                    }
+                    className="mt-2 w-full cursor-pointer"
+                  />
+                  <p className="mt-1 text-[11px] text-[#6b7280]">
+                    Okul sınavları, hastalık, odak kopması ve ertelenen günler için kesinti. Ayrıca kalan sürenin %20’si tam deneme ve hata analizine ayrılır.
+                  </p>
+                </div>
               </div>
 
               {/* OBP Row */}
@@ -446,13 +483,13 @@ export function YksCalculatorApp() {
               <div className="rounded-lg border border-[#e4e7ec] bg-white p-5 sm:p-6">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-xs font-medium text-[#6b7280]">
-                    Hedef Yerleştirme Puanı ({TRACK_DEFINITIONS[input.track].shortName})
+                    Ulaşılabilir Puan Tahmini ({TRACK_DEFINITIONS[input.track].shortName})
                   </span>
                   <span
                     className={`inline-flex items-center gap-1.5 text-xs font-medium ${
                       report.feasibility === 'realistic'
                         ? 'text-[#166534]'
-                        : report.feasibility === 'demanding'
+                        : report.feasibility === 'borderline'
                         ? 'text-[#92400e]'
                         : 'text-[#991b1b]'
                     }`}
@@ -466,71 +503,83 @@ export function YksCalculatorApp() {
                   </span>
                 </div>
 
-                <div className="mt-3 flex items-baseline gap-2.5">
+                <div className="mt-3 flex flex-wrap items-baseline gap-2.5">
                   <span className="font-mono text-4xl font-semibold tracking-tight tabular-nums text-[#111827]">
-                    {report.targetScore.meetsThreshold
-                      ? report.targetScore.placementScore.toFixed(1).replace('.', ',')
+                    {report.projectedScore.meetsThreshold
+                      ? report.projectedScore.placementScore.toFixed(1).replace('.', ',')
                       : '—'}
                   </span>
-                  {report.targetScore.meetsThreshold && (
+                  {report.projectedScore.meetsThreshold && (
                     <span className="font-mono text-xs tabular-nums text-[#6b7280]">
-                      ({report.targetScore.uncertaintyLow.toFixed(0)}–
-                      {report.targetScore.uncertaintyHigh.toFixed(0)} bandı)
+                      ({report.projectedScore.uncertaintyLow.toFixed(0)}–
+                      {report.projectedScore.uncertaintyHigh.toFixed(0)} bandı)
                     </span>
                   )}
                 </div>
 
-                <p className="mt-1 text-xs text-[#6b7280]">
-                  Mevcut tahmini puan:{' '}
+                <p className="mt-1.5 text-xs leading-relaxed text-[#4b5563]">
+                  Hedef:{' '}
                   <span className="font-mono font-medium tabular-nums text-[#111827]">
+                    {report.targetScore.meetsThreshold
+                      ? report.targetScore.placementScore.toFixed(1).replace('.', ',')
+                      : '—'}
+                  </span>
+                  {report.scoreShortfall > 0 && (
+                    <span className="font-mono font-medium tabular-nums text-[#991b1b]">
+                      {' '}
+                      (−{report.scoreShortfall.toFixed(1).replace('.', ',')} puan açık)
+                    </span>
+                  )}{' '}
+                  · Mevcut:{' '}
+                  <span className="font-mono tabular-nums text-[#111827]">
                     {report.currentScore.meetsThreshold
                       ? report.currentScore.placementScore.toFixed(1).replace('.', ',')
-                      : '0,5 ham puan barajı sağlanmadı'}
-                  </span>{' '}
-                  · Ham: {report.targetScore.rawScore.toFixed(1).replace('.', ',')} · OBP: +
-                  {report.targetScore.obpContribution.toFixed(1).replace('.', ',')}
+                      : 'Baraj altı'}
+                  </span>
                 </p>
 
-                {/* Key metric rows */}
-                <dl className="mt-5 divide-y divide-[#e4e7ec] border-t border-[#e4e7ec] text-sm">
-                  <div className="flex items-baseline justify-between py-3">
-                    <dt className="text-[#4b5563]">Odak + uyku etkin süre</dt>
-                    <dd className="font-mono font-medium tabular-nums text-[#111827]">
-                      {(report.effectiveDailyHours * report.sleepFactor)
-                        .toFixed(1)
-                        .replace('.', ',')}{' '}
-                      sa{' '}
-                      <span className="text-xs font-normal text-[#6b7280]">
-                        / {input.dailyRawHours.toFixed(1).replace('.', ',')} ham
-                      </span>
+                <p className="mt-3 text-xs leading-relaxed text-[#374151]">
+                  {report.verdictSummary}
+                </p>
+
+                {/* Strict deduction funnel */}
+                <dl className="mt-5 divide-y divide-[#e4e7ec] border-t border-[#e4e7ec] text-xs">
+                  <div className="flex items-baseline justify-between py-2.5">
+                    <dt className="text-[#4b5563]">Toplam ham planlanan süre</dt>
+                    <dd className="font-mono tabular-nums text-[#6b7280]">
+                      {Math.round(report.deductions.rawHoursRemaining)} sa
                     </dd>
                   </div>
-                  <div className="flex items-baseline justify-between py-3">
-                    <dt className="text-[#4b5563]">Yöntem eşdeğeri (×{report.strategyMultiplier.toFixed(2).replace('.', ',')})</dt>
-                    <dd className="font-mono font-medium tabular-nums text-[#111827]">
-                      {report.netEffectiveDailyHours.toFixed(1).replace('.', ',')} birim-sa
+                  <div className="flex items-baseline justify-between py-2.5">
+                    <dt className="text-[#4b5563]">Odak + uyku + dinlenme sonrası</dt>
+                    <dd className="font-mono tabular-nums text-[#374151]">
+                      {Math.round(report.deductions.afterRestPenaltyHours)} sa
+                      {report.restDayPenaltyFactor < 1 && (
+                        <span className="ml-1 text-[#991b1b]">(−%12 yorgunluk)</span>
+                      )}
                     </dd>
                   </div>
-                  <div className="flex items-baseline justify-between py-3">
-                    <dt className="text-[#4b5563]">Optimal tekrar aralığı (ISI)</dt>
+                  <div className="flex items-baseline justify-between py-2.5">
+                    <dt className="text-[#4b5563]">
+                      Fire (−%{Math.round(report.frictionRate * 100)}) &amp; deneme (−%20) sonrası
+                    </dt>
                     <dd className="font-mono font-medium tabular-nums text-[#111827]">
-                      {report.spacing.optimalIntervalDays} gün{' '}
-                      <span className="text-xs font-normal text-[#6b7280]">
-                        (%{Math.round(report.spacing.optimalGapRatio * 100)})
-                      </span>
+                      {Math.round(report.totalEffectiveHoursRemaining)} sa
                     </dd>
                   </div>
-                  <div className="flex items-baseline justify-between py-3">
-                    <dt className="text-[#4b5563]">Kalan eşdeğer / ihtiyaç</dt>
+                  <div className="flex items-baseline justify-between py-2.5">
+                    <dt className="text-[#4b5563]">Hedef netler için gereken</dt>
                     <dd className="font-mono font-medium tabular-nums text-[#111827]">
-                      {Math.round(report.totalEffectiveHoursRemaining)} /{' '}
                       {Math.round(report.totalEffectiveHoursNeeded)} sa
                     </dd>
                   </div>
-                  <div className="flex items-baseline justify-between py-3">
-                    <dt className="text-[#4b5563]">Uyku pekiştirme verimi</dt>
-                    <dd className="font-mono font-medium tabular-nums text-[#111827]">
-                      %{Math.round(report.sleepFactor * 100)}
+                  <div className="flex items-baseline justify-between py-2.5">
+                    <dt className="text-[#4b5563]">Optimal tekrar aralığı (ISI)</dt>
+                    <dd className="font-mono tabular-nums text-[#111827]">
+                      {report.spacing.optimalIntervalDays} gün{' '}
+                      <span className="text-[#6b7280]">
+                        (%{Math.round(report.spacing.optimalGapRatio * 100)})
+                      </span>
                     </dd>
                   </div>
                 </dl>
@@ -538,7 +587,7 @@ export function YksCalculatorApp() {
                 {/* Progress bar */}
                 <div className="mt-4">
                   <div className="flex items-baseline justify-between text-xs text-[#6b7280]">
-                    <span>Hedef süre karşılama oranı</span>
+                    <span>Hedef süre karşılama oranı (≥%115 güvenli)</span>
                     <span className="font-mono tabular-nums text-[#111827]">
                       %{Math.round(report.coverageRatio * 100)}
                     </span>
@@ -546,9 +595,10 @@ export function YksCalculatorApp() {
                   <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#e5e7eb]">
                     <div
                       className={`h-full transition-all duration-200 ${
-                        report.feasibility === 'burnout'
+                        report.feasibility === 'burnout' ||
+                        report.feasibility === 'unrealistic'
                           ? 'bg-[#991b1b]'
-                          : report.coverageRatio >= 0.95
+                          : report.feasibility === 'realistic'
                           ? 'bg-[#1e3a5f]'
                           : 'bg-[#92400e]'
                       }`}
@@ -567,7 +617,7 @@ export function YksCalculatorApp() {
                 {report.warnings.length > 0 && (
                   <div className="mt-5 border-t border-[#e4e7ec] pt-4 space-y-2">
                     <h3 className="text-xs font-semibold text-[#111827]">
-                      Dikkat Edilmesi Gerekenler
+                      Gerçeklik Kontrolleri ve Uyarılar
                     </h3>
                     <ul className="space-y-2 text-xs leading-relaxed text-[#7c2d12]">
                       {report.warnings.map((w) => (

@@ -123,21 +123,21 @@ export function ScienceCharts({
             </g>
           ))}
 
-          {/* Reference 4h deliberate practice line */}
+          {/* Reference 3h deliberate practice line */}
           <line
-            x1={mapX1(4)}
+            x1={mapX1(3)}
             y1={padT}
-            x2={mapX1(4)}
+            x2={mapX1(3)}
             y2={padT + plotH1}
             stroke="#cbd5e1"
             strokeDasharray="3 3"
           />
           <text
-            x={mapX1(4) + 4}
+            x={mapX1(3) + 4}
             y={padT + 10}
             className="fill-[#64748b] text-[9px]"
           >
-            ~4s odak eşiği
+            ~3s derin odak
           </text>
 
           {/* Linear naive line */}

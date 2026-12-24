@@ -78,13 +78,19 @@ export function AcademicEvidenceSection() {
             <div>
               <dt className="font-medium text-[#111827]">3. Azalan Verimli Günlük Etkin Saat</dt>
               <dd className="mt-1 font-mono text-[#374151]">
-                0–3,5s: ×0,96 · 3,5–6s: ×0,62 · 6–8,5s: ×0,34 · 8,5s+: ×0,12
+                0–3,0s: ×0,90 · 3,0–4,5s: ×0,55 · 4,5–6,5s: ×0,25 · 6,5s+: ×0,08
               </dd>
             </div>
             <div>
               <dt className="font-medium text-[#111827]">4. Dinamik Tekrar Aralığı (Cepeda 2008)</dt>
               <dd className="mt-1 font-mono text-[#374151]">
                 Oran = clamp(0,42 − 0,135 × log₁₀(Gün), 0,06, 0,35) · ISI = Gün × Oran
+              </dd>
+            </div>
+            <div>
+              <dt className="font-medium text-[#111827]">5. Katı Kesinti Zinciri (Buehler 1994)</dt>
+              <dd className="mt-1 font-mono text-[#374151]">
+                Net Süre = Odak × Uyku × Yöntem (maks. 1,00) × (0,88 dinlenme yoksa) × (1 − Fire) × 0,80 (deneme payı)
               </dd>
             </div>
           </dl>

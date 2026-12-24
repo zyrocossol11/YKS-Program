@@ -103,13 +103,13 @@ export function WeeklyPlanSection({ input, report }: WeeklyPlanSectionProps) {
 
       {/* Subject priority strip */}
       <div className="mt-6 overflow-x-auto rounded-lg border border-[#e4e7ec] bg-white">
-        <table className="w-full min-w-[640px] border-collapse text-sm">
+        <table className="w-full min-w-[680px] border-collapse text-sm">
           <thead>
             <tr className="border-b border-[#e4e7ec] bg-[#f8f9fb] text-left text-xs font-medium text-[#4b5563]">
               <th className="px-4 py-2.5 font-medium">Öncelikli Ders</th>
-              <th className="px-4 py-2.5 text-right font-medium">Net Açığı</th>
+              <th className="px-4 py-2.5 text-right font-medium">Mevcut → Tahmini / Hedef</th>
               <th className="px-4 py-2.5 text-right font-medium">1 Net ≈ Puan</th>
-              <th className="px-4 py-2.5 text-right font-medium">Tahmini Etkin Süre</th>
+              <th className="px-4 py-2.5 text-right font-medium">Gereken Süre</th>
               <th className="px-4 py-2.5 text-right font-medium">Haftalık Pay</th>
             </tr>
           </thead>
@@ -123,16 +123,22 @@ export function WeeklyPlanSection({ input, report }: WeeklyPlanSectionProps) {
                   </span>
                 </td>
                 <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[#374151]">
-                  {p.netGap > 0 ? `+${p.netGap}` : 'Tamamlandı'}
+                  {p.currentNet.toFixed(1).replace('.', ',')} →{' '}
+                  <strong className="text-[#111827]">
+                    {p.projectedNet.toFixed(1).replace('.', ',')}
+                  </strong>{' '}
+                  <span className="text-xs text-[#6b7280]">
+                    / {p.targetNet.toFixed(1).replace('.', ',')}
+                  </span>
                 </td>
                 <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[#374151]">
-                  {p.marginalPointsPerNet.toFixed(2)} p
+                  {p.marginalPointsPerNet.toFixed(2).replace('.', ',')} p
                 </td>
                 <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[#374151]">
-                  {p.estimatedEffectiveHoursNeeded.toFixed(1)} sa
+                  {p.estimatedEffectiveHoursNeeded.toFixed(1).replace('.', ',')} sa
                 </td>
                 <td className="px-4 py-2.5 text-right font-mono font-medium tabular-nums text-[#1e3a5f]">
-                  {p.weeklyHoursAllocated.toFixed(1)} sa/hf
+                  {p.weeklyHoursAllocated.toFixed(1).replace('.', ',')} sa/hf
                 </td>
               </tr>
             ))}

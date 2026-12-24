@@ -44,7 +44,7 @@ export const SUBJECT_DEFINITIONS: Record<SubjectKey, SubjectDefinition> = {
     exam: 'TYT',
     maxQuestions: 40,
     cognitiveLoad: 'medium',
-    baseHoursPerNet: 5.5,
+    baseHoursPerNet: 8.0,
     weightShare: { SAY: 0.132, EA: 0.132, SOZ: 0.132, DIL: 0.132 },
   },
   tyt_mat: {
@@ -54,7 +54,7 @@ export const SUBJECT_DEFINITIONS: Record<SubjectKey, SubjectDefinition> = {
     exam: 'TYT',
     maxQuestions: 40,
     cognitiveLoad: 'high',
-    baseHoursPerNet: 9.0,
+    baseHoursPerNet: 11.5,
     weightShare: { SAY: 0.132, EA: 0.132, SOZ: 0.132, DIL: 0.132 },
   },
   tyt_sos: {
@@ -64,7 +64,7 @@ export const SUBJECT_DEFINITIONS: Record<SubjectKey, SubjectDefinition> = {
     exam: 'TYT',
     maxQuestions: 20,
     cognitiveLoad: 'medium',
-    baseHoursPerNet: 3.8,
+    baseHoursPerNet: 5.5,
     weightShare: { SAY: 0.068, EA: 0.068, SOZ: 0.068, DIL: 0.068 },
   },
   tyt_fen: {
@@ -74,7 +74,7 @@ export const SUBJECT_DEFINITIONS: Record<SubjectKey, SubjectDefinition> = {
     exam: 'TYT',
     maxQuestions: 20,
     cognitiveLoad: 'high',
-    baseHoursPerNet: 4.8,
+    baseHoursPerNet: 7.0,
     weightShare: { SAY: 0.068, EA: 0.068, SOZ: 0.068, DIL: 0.068 },
   },
   ayt_mat: {
@@ -84,7 +84,7 @@ export const SUBJECT_DEFINITIONS: Record<SubjectKey, SubjectDefinition> = {
     exam: 'AYT',
     maxQuestions: 40,
     cognitiveLoad: 'high',
-    baseHoursPerNet: 11.5,
+    baseHoursPerNet: 14.5,
     weightShare: { SAY: 0.3, EA: 0.3, SOZ: 0, DIL: 0 },
   },
   ayt_fen: {
@@ -94,7 +94,7 @@ export const SUBJECT_DEFINITIONS: Record<SubjectKey, SubjectDefinition> = {
     exam: 'AYT',
     maxQuestions: 40,
     cognitiveLoad: 'high',
-    baseHoursPerNet: 10.5,
+    baseHoursPerNet: 13.0,
     weightShare: { SAY: 0.3, EA: 0, SOZ: 0, DIL: 0 },
   },
   ayt_edsos1: {
@@ -104,7 +104,7 @@ export const SUBJECT_DEFINITIONS: Record<SubjectKey, SubjectDefinition> = {
     exam: 'AYT',
     maxQuestions: 40,
     cognitiveLoad: 'medium',
-    baseHoursPerNet: 6.5,
+    baseHoursPerNet: 8.5,
     weightShare: { SAY: 0, EA: 0.3, SOZ: 0.2, DIL: 0 },
   },
   ayt_sos2: {
@@ -114,7 +114,7 @@ export const SUBJECT_DEFINITIONS: Record<SubjectKey, SubjectDefinition> = {
     exam: 'AYT',
     maxQuestions: 40,
     cognitiveLoad: 'medium',
-    baseHoursPerNet: 6.0,
+    baseHoursPerNet: 8.0,
     weightShare: { SAY: 0, EA: 0, SOZ: 0.4, DIL: 0 },
   },
   ydt: {
@@ -124,7 +124,7 @@ export const SUBJECT_DEFINITIONS: Record<SubjectKey, SubjectDefinition> = {
     exam: 'YDT',
     maxQuestions: 80,
     cognitiveLoad: 'medium',
-    baseHoursPerNet: 4.0,
+    baseHoursPerNet: 5.5,
     weightShare: { SAY: 0, EA: 0, SOZ: 0, DIL: 0.6 },
   },
 };
@@ -208,10 +208,10 @@ export const STUDY_METHODS: Record<StudyMethod, StudyMethodMeta> = {
     id: 'passive',
     label: 'Pasif Okuma ve Özet',
     shortLabel: 'Pasif Tekrar',
-    retentionMultiplier: 0.72,
+    retentionMultiplier: 0.52,
     summary:
-      'Sadece konu dinleme, altı çizili okuma ve özet çıkarma. Kısa vadede aşinalık hissi verir ancak uzun süreli sınav kalıcılığı düşüktür.',
-    evidenceTag: 'Dunlosky et al., 2013 (Düşük etki)',
+      'Sadece konu dinleme, altı çizili okuma ve özet çıkarma. Kısa vadede aşinalık hissi verir ancak sınav kalıcılığının neredeyse yarısı unutulur.',
+    evidenceTag: 'Dunlosky et al., 2013 (%48 kayıp riski)',
     split: {
       learning: 0.65,
       activeTest: 0.15,
@@ -223,10 +223,10 @@ export const STUDY_METHODS: Record<StudyMethod, StudyMethodMeta> = {
     id: 'interleaved',
     label: 'Karma Soru ve Dengeli Tekrar',
     shortLabel: 'Karma Çalışma',
-    retentionMultiplier: 1.0,
+    retentionMultiplier: 0.78,
     summary:
-      'Konu sonrası farklı alt başlıkları karıştırarak çözme ve düzenli deneme. Doğru stratejiyi ayırt etme becerisini belirgin artırır.',
-    evidenceTag: 'Rohrer & Taylor, 2007 (Orta–yüksek etki)',
+      'Konu sonrası farklı alt başlıkları karıştırarak çözme ve düzenli deneme. Strateji seçimini geliştirir ancak aktif geri çağırma kadar tam verimli değildir.',
+    evidenceTag: 'Rohrer & Taylor, 2007 (Taban verimin %78’i)',
     split: {
       learning: 0.35,
       activeTest: 0.25,
@@ -238,10 +238,10 @@ export const STUDY_METHODS: Record<StudyMethod, StudyMethodMeta> = {
     id: 'active_spaced',
     label: 'Aktif Geri Çağırma + Aralıklı Tekrar',
     shortLabel: 'Aktif + Aralıklı',
-    retentionMultiplier: 1.24,
+    retentionMultiplier: 1.0,
     summary:
-      'Bilgiyi kitaptan okumak yerine hatırlamaya çalışma, süreli mini testler ve sınava kalan güne göre büyüyen tekrar aralıkları.',
-    evidenceTag: 'Roediger & Karpicke, 2006; Cepeda et al., 2008 (Yüksek etki)',
+      'Ekstra saat kazandırmaz; aksine tam verim için gereken asgari bilimsel standarttır. Pasif çalışmaya kıyasla unutma kaybını önler.',
+    evidenceTag: 'Roediger & Karpicke, 2006; Cepeda et al., 2008 (Taban: ×1,00)',
     split: {
       learning: 0.2,
       activeTest: 0.35,
@@ -300,12 +300,12 @@ export const SITE_CRITIQUE_ROWS: CritiqueRow[] = [
     citation: 'Cepeda et al. (2006, 2008)',
   },
   {
-    area: 'Uyku, mola ve belirsizlik bandı eksikliği',
+    area: 'Uyku, mola, planlama yanılgısı ve belirsizlik',
     originalIssue:
-      'Uyku kesintisinin hafıza pekiştirmesine verdiği zarar ve yıllık standart sapma farkları tek bir kesin puan gibi gizlenir.',
+      'Öğrencilerin planlarını %100 uygulayacağı varsayılır; uyku kesintisi, deneme/hata analizi yükü ve yıllık standart sapma farkları gizlenir.',
     yksFix:
-      'Uyku süresi pekiştirme çarpanı, bilişsel yüke duyarlı mola önerileri ve yerleştirme puanında yıllık kohort farkını gösteren ± belirsizlik aralığı eklendi.',
-    citation: 'Rasch & Born (2013); Albulescu et al. (2022)',
+      'Gerçek hayat fire payı (varsayılan %22), deneme/analiz payı (%20), uyku pekiştirme cezası, tavan net zorluk artışı ve hedef yerine ulaşılabilir puan tahmini eklendi.',
+    citation: 'Buehler et al. (1994); Rasch & Born (2013); Albulescu et al. (2022)',
   },
 ];
 
@@ -409,6 +409,16 @@ export const ACADEMIC_CITATIONS: AcademicCitation[] = [
     roleInCalculator: 'Ders bilişsel yüküne göre mikro/uzun mola süresi önerisi.',
     keyFinding:
       '10 dakika altı molalar enerjiyi artırıp (d=0,36) yorgunluğu azaltır (d=0,35); yüksek bilişsel yükte ise daha uzun toparlanma molaları gerekir.',
+  },
+  {
+    id: 'buehler-1994',
+    authors: 'Buehler, R., Griffin, D., & Ross, M.',
+    year: 1994,
+    title: 'Exploring the “planning fallacy”: Why people underestimate their task completion times.',
+    journal: 'Journal of Personality and Social Psychology, 67(3), 366–381.',
+    roleInCalculator: 'Varsayılan %22 gerçek hayat fire payı ve katı gerçekçilik eşiği.',
+    keyFinding:
+      'Tezlerini ortalama 33,9 günde bitireceğini öngören öğrencilerin gerçekte ortalama 55,5 güne ihtiyaç duyması (%64 sapma), iyimser planların sistematik olarak başarısız olduğunu gösterir.',
   },
 ];
 
